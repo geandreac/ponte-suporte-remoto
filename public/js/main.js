@@ -6,6 +6,7 @@ import { SessionRecorder } from './recorder.js';
 import { canCaptureScreen, HostController, ViewerController } from './session-controller.js';
 import { startRemoteInput } from './remote-input.js';
 import { setupUnattendedSettings } from './unattended-ui.js';
+import { setupAgentSettings } from './agent-ui.js';
 import { SignalingClient } from './signaling-client.js';
 import {
   $, closeDialog, confirmDialog, countdown, currentView, el, formatSize, formatTime, icon, openDialog,
@@ -347,6 +348,7 @@ async function setupDesktop() {
   const settings = await desktop.getSettings();
   desktopInfo = settings;
   setupUnattendedSettings(desktop);
+  setupAgentSettings(desktop);
   resolveDesktopReady();
   $('lan-address-box').hidden = !lanMode();
   renderControlSupport();

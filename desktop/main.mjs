@@ -12,11 +12,13 @@
 
 import {
   app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, MessageChannelMain, nativeImage,
-  nativeTheme, Notification, protocol, safeStorage, screen,
+  nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen,
   session, shell, systemPreferences, Tray, utilityProcess, webContents,
 } from 'electron';
 import electronUpdater from 'electron-updater';
+import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { createSocket } from 'node:dgram';
 import { readFile, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { createServer as createHttpsServer } from 'node:https';
@@ -32,6 +34,7 @@ import {
   createResponder, deriveInviteKey, discover, discoverDevice, ensureCertificate, isValidAddress, localAddresses,
 } from './lan.mjs';
 import { DevicePresence } from './presence.mjs';
+import { AgentStore, createMetricsCollector, ManagementAgent, osLabel } from './agent.mjs';
 import { computeProof, UnattendedStore } from './unattended.mjs';
 import { loadSettings, saveSettings, signalingUrlFor, validateSettings } from './settings.mjs';
 import { createUpdater, RELEASES_URL, updateMode } from './updater.mjs';
@@ -54,6 +57,8 @@ let signalingUrl = '';
 let loopbackUrl = '';
 let unattended = null; // cofre do acesso sem supervisão
 let presences = [];
+let agentStore = null; // vínculo com o painel (agente de gerenciamento)
+let mgmt = null;
 let tray = null;
 const unattendedSessions = new Map(); // webContents.id -> { sessionId, techName, techId, authenticated }
 const flowWindows = new Set(); // janelas com convite/sessão em andamento
@@ -122,7 +127,8 @@ async function start() {
   Menu.setApplicationMenu(buildMenu());
   await initUnattended();
   // Iniciado com o computador (opção visível em Ajustes): só o ícone na área de notificação.
-  const startHidden = process.argv.includes('--hidden') && unattended.enabled;
+  await initAgent();
+  const startHidden = process.argv.includes('--hidden') && (unattended.enabled || agentStore.paired);
   if (!startHidden) createWindow();
   if (process.env.PONTE_TEST === '1') exposeTestHooks();
 
@@ -722,8 +728,7 @@ function stopPresences() {
 function deactivateUnattended() {
   stopPresences();
   for (const wcId of unattendedSessions.keys()) endUnattendedSession(wcId, 'disabled', true);
-  tray?.destroy();
-  tray = null;
+  ensureTray(); // some se o computador também não estiver vinculado ao painel
   maybeCloseLan();
   broadcastUnattended();
 }
@@ -756,33 +761,46 @@ function showMainWindow() {
   return createWindow();
 }
 
-// Indicador permanente (não oculto): ícone na área de notificação enquanto o recurso estiver ativo.
+// Indicador permanente (não oculto): ícone na área de notificação enquanto o acesso sem supervisão
+// estiver ativo ou o computador estiver vinculado ao painel (pode receber comandos de energia).
 function ensureTray() {
-  const id = formatSessionId(unattended.deviceId ?? '');
+  const ua = Boolean(unattended?.enabled);
+  const managed = Boolean(agentStore?.paired);
+  if (!ua && !managed) {
+    tray?.destroy();
+    tray = null;
+    return;
+  }
+  const id = formatSessionId(unattended?.deviceId ?? '');
+  const managedLabel = `Vinculado ao painel — ${mgmt?.status === 'online' ? 'conectado' : 'sem conexão'}`;
   const menu = Menu.buildFromTemplate([
-    { label: `Acesso sem supervisão ATIVADO — ID ${id}`, enabled: false },
+    ...(ua ? [{ label: `Acesso sem supervisão ATIVADO — ID ${id}`, enabled: false }] : []),
+    ...(managed ? [{ label: managedLabel, enabled: false }] : []),
     { type: 'separator' },
     { label: 'Abrir o Ponte', click: () => showMainWindow() },
-    { label: 'Ajustes do acesso sem supervisão', click: () => { showMainWindow(); navigate('ajustes'); } },
-    { type: 'separator' },
-    {
-      label: 'Desativar acesso sem supervisão…',
-      click: async () => {
-        const { response } = await dialog.showMessageBox({
-          type: 'warning', buttons: ['Desativar', 'Cancelar'], defaultId: 0, cancelId: 1,
-          message: 'Desativar o acesso sem supervisão?',
-          detail: 'Ninguém mais conseguirá entrar neste computador sem aprovação. Sessões em andamento serão encerradas.',
-        });
-        if (response === 0) {
-          await unattended.disable();
-          deactivateUnattended();
-        }
+    { label: 'Ajustes', click: () => { showMainWindow(); navigate('ajustes'); } },
+    ...(ua ? [
+      { type: 'separator' },
+      {
+        label: 'Desativar acesso sem supervisão…',
+        click: async () => {
+          const { response } = await dialog.showMessageBox({
+            type: 'warning', buttons: ['Desativar', 'Cancelar'], defaultId: 0, cancelId: 1,
+            message: 'Desativar o acesso sem supervisão?',
+            detail: 'Ninguém mais conseguirá entrar neste computador sem aprovação. Sessões em andamento serão encerradas.',
+          });
+          if (response === 0) {
+            await unattended.disable();
+            deactivateUnattended();
+          }
+        },
       },
-    },
+    ] : []),
   ]);
+  const tooltip = [ua ? `acesso sem supervisão ativado (ID ${id})` : '', managed ? 'vinculado ao painel' : ''].filter(Boolean).join(' · ');
   try {
     tray ??= new Tray(dotImage(32, [0x0a, 0x74, 0x69]));
-    tray.setToolTip(`Ponte — acesso sem supervisão ativado (ID ${id})`);
+    tray.setToolTip(`Ponte — ${tooltip}`);
     tray.setContextMenu(menu);
     tray.removeAllListeners('click');
     tray.on('click', () => showMainWindow());
@@ -991,6 +1009,132 @@ function registerUnattendedIpc() {
   });
 }
 
+/* ================= Painel: agente de gerenciamento ================= */
+
+const ACTION_TEXT = {
+  shutdown: 'desligar', restart: 'reiniciar', sleep: 'suspender', lock: 'bloquear a tela', cancel_shutdown: 'cancelar o desligamento',
+};
+
+async function initAgent() {
+  const vault = SAFE_STORAGE_OK();
+  agentStore = new AgentStore({
+    dir: app.getPath('userData'),
+    protection: vault ? 'system' : 'file',
+    protect: (text) => (vault ? `s:${safeStorage.encryptString(text).toString('base64')}` : `p:${text}`),
+    unprotect: (text) => {
+      if (text.startsWith('s:')) return safeStorage.decryptString(Buffer.from(text.slice(2), 'base64'));
+      if (text.startsWith('p:')) return text.slice(2);
+      throw new Error('formato');
+    },
+  });
+  await agentStore.load();
+  // Estado do sistema: avisa o painel antes de suspender/desligar e reconecta ao voltar.
+  powerMonitor.on('suspend', () => mgmt?.reportState('sleeping'));
+  powerMonitor.on('resume', () => {
+    if (agentStore.paired) startAgent();
+  });
+  powerMonitor.on('shutdown', () => mgmt?.reportState('shutting_down'));
+  registerAgentIpc();
+  if (agentStore.paired) startAgent();
+}
+
+function createAgent(url) {
+  return new ManagementAgent({
+    store: agentStore,
+    url,
+    name: hostname().slice(0, 64),
+    os: osLabel(),
+    version: app.getVersion(),
+    execFile,
+    createSocket,
+    collectMetrics: createMetricsCollector(),
+    onStatus: () => {
+      ensureTray();
+      broadcastAgent();
+    },
+    onCommand: (cmd) => {
+      const delay = Math.max(cmd.delaySeconds ?? 0, agentStore.settings.shutdownDelay);
+      const suffix = ['shutdown', 'restart'].includes(cmd.action) ? ` em ${delay} s` : '';
+      notify('Ponte: comando do painel', `Pedido para ${ACTION_TEXT[cmd.action] ?? cmd.action}${suffix}.`);
+    },
+    onUnpaired: () => {
+      notify('Ponte', 'Este computador foi removido do painel.');
+      ensureTray();
+      broadcastAgent();
+    },
+  });
+}
+
+function startAgent() {
+  mgmt?.stop();
+  // O agente precisa do servidor da organização (o mesmo endereço do painel).
+  if (settings.mode !== 'remote' || !agentStore.paired) {
+    mgmt = null;
+    ensureTray();
+    broadcastAgent();
+    return;
+  }
+  mgmt = createAgent(signalingUrl);
+  mgmt.start();
+  ensureTray();
+}
+
+function agentStatus() {
+  return {
+    ...agentStore.summary,
+    status: mgmt?.status ?? (agentStore.paired ? 'offline' : 'unpaired'),
+    remoteConfigured: settings.mode === 'remote',
+    serverUrl: settings.mode === 'remote' ? settings.serverUrl : '',
+    platformSupported: ['win32', 'linux', 'darwin'].includes(process.platform),
+    autostart: autostartStatus(),
+  };
+}
+
+function broadcastAgent() {
+  broadcast('ponte:agent-changed', agentStatus());
+}
+
+function registerAgentIpc() {
+  const deny = { ok: false, error: 'denied' };
+  // Mudanças sensíveis nunca durante uma sessão: ninguém se vincula nem libera comandos controlando o PC.
+  const busy = { ok: false, error: 'session_active' };
+
+  ipcMain.handle('ponte:agent-status', (event) => (fromApp(event) ? agentStatus() : null));
+  ipcMain.handle('ponte:agent-pair', async (event, rawCode) => {
+    if (!fromApp(event)) return deny;
+    if (hasActiveSessions()) return busy;
+    if (settings.mode !== 'remote') return { ok: false, error: 'no_server' };
+    if (agentStore.paired) return { ok: false, error: 'already_paired' };
+    const code = String(rawCode ?? '').replace(/[\s-]/g, '').toUpperCase();
+    if (!/^[2-9A-HJKMNP-Z]{8}$/.test(code)) return { ok: false, error: 'invalid_code' };
+    mgmt?.stop();
+    mgmt = createAgent(signalingUrl);
+    const result = await mgmt.pair(code);
+    if (!result.ok) mgmt = null;
+    ensureTray();
+    broadcastAgent();
+    return result.ok ? { ok: true, status: agentStatus() } : result;
+  });
+  ipcMain.handle('ponte:agent-update', async (event, input) => {
+    if (!fromApp(event)) return deny;
+    if (hasActiveSessions()) return busy;
+    await agentStore.updateSettings(input ?? {});
+    mgmt?.refreshCapabilities();
+    broadcastAgent();
+    return { ok: true, status: agentStatus() };
+  });
+  ipcMain.handle('ponte:agent-unpair', async (event) => {
+    if (!fromApp(event)) return deny;
+    if (hasActiveSessions()) return busy;
+    if (mgmt) await mgmt.unpair();
+    else await agentStore.unpair();
+    mgmt = null;
+    ensureTray();
+    broadcastAgent();
+    return { ok: true, status: agentStatus() };
+  });
+}
+
 /* ================= Testes automatizados ================= */
 
 function exposeTestHooks() {
@@ -1009,6 +1153,7 @@ function exposeTestHooks() {
     revokeViaShortcut: () => revokeControl('shortcut'),
     shortcutRegistered: () => globalShortcut.isRegistered(REVOKE_ACCELERATOR),
     unattendedSummary: () => unattended.summary,
+    agentSummary: () => agentStatus(),
     hasActiveSessions: () => hasActiveSessions(),
     unattendedSessions: () => [...unattendedSessions.values()],
     presenceStatus: () => presences.map((p) => p.status),
@@ -1094,12 +1239,13 @@ function buildMenu() {
 }
 
 app.on('window-all-closed', () => {
-  // Com o acesso sem supervisão ativado, o app continua no ícone da área de notificação.
-  if (process.platform !== 'darwin' && !unattended?.enabled) app.quit();
+  // Com o acesso sem supervisão ativado ou vinculado ao painel, o app continua no ícone da área de notificação.
+  if (process.platform !== 'darwin' && !unattended?.enabled && !agentStore?.paired) app.quit();
 });
 
 app.on('will-quit', () => {
   stopPresences();
+  mgmt?.stop();
   tray?.destroy();
   stopControl();
   inputWorker?.kill();

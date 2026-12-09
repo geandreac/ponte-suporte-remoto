@@ -82,6 +82,9 @@ export function createAgentHub({ platform, audit, send, now = Date.now }) {
       conn.agent.capabilities = msg.capabilities;
       platform.agentConnected(conn.agent.deviceId, conn.agent);
     },
+    'agent:unpair'(conn) {
+      platform.agentUnpair(conn.agent.deviceId);
+    },
     'agent:telemetry'(conn, msg) {
       platform.agentTelemetry(conn.agent.deviceId, msg.metrics);
     },

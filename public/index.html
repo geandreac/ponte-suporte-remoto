@@ -309,6 +309,40 @@
               </details>
             </div>
 
+            <h2 class="section-title" id="agent-title">Painel Ponte (gerenciar pelo celular)</h2>
+            <section class="group" aria-labelledby="agent-title" id="agent-settings">
+              <div id="agent-off">
+                <div class="group-row">
+                  <span class="row-text"><span class="row-title">Não vinculado</span>
+                    <span class="row-hint" id="agent-off-hint">Vincule este computador à sua conta no painel para ver o estado dele e, se você permitir aqui, desligar, reiniciar, suspender ou bloquear à distância.</span></span>
+                </div>
+                <form class="group-row agent-pair" id="form-agent-pair" novalidate>
+                  <label class="field-label" for="agent-code">Código do painel</label>
+                  <input id="agent-code" class="code-input" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH" aria-describedby="err-agent">
+                  <button type="submit" class="btn btn-primary" id="btn-agent-pair">Vincular</button>
+                </form>
+                <p class="field-error" id="err-agent"></p>
+              </div>
+              <div id="agent-on" hidden>
+                <div class="group-row">
+                  <span class="row-icon ua-on-icon" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                  <span class="row-text"><span class="row-title">Vinculado</span><span class="row-hint" id="agent-state" aria-live="polite"></span></span>
+                  <span class="ua-id"><span class="secondary">ID no painel</span><strong id="agent-device-id" class="code-inline"></strong></span>
+                </div>
+                <p class="group-row secondary">Comandos que o painel pode enviar a este computador (tudo desligado por padrão):</p>
+                <label class="group-row perm-row" for="agent-act-shutdown"><span class="row-text"><span class="row-title">Desligar e reiniciar</span><span class="row-hint">Com aviso do sistema antes; dá para cancelar pelo painel.</span></span><input type="checkbox" role="switch" class="switch" id="agent-act-shutdown" data-actions="shutdown,restart,cancel_shutdown"></label>
+                <label class="group-row perm-row" for="agent-act-sleep"><span class="row-text"><span class="row-title">Suspender</span></span><input type="checkbox" role="switch" class="switch" id="agent-act-sleep" data-actions="sleep"></label>
+                <label class="group-row perm-row" for="agent-act-lock"><span class="row-text"><span class="row-title">Bloquear a tela</span></span><input type="checkbox" role="switch" class="switch" id="agent-act-lock" data-actions="lock"></label>
+                <label class="group-row field" for="agent-delay"><span class="field-label">Aviso antes de desligar/reiniciar</span>
+                  <select id="agent-delay"><option value="30">30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="300">5 minutos</option></select></label>
+                <label class="group-row perm-row" for="agent-telemetry"><span class="row-text"><span class="row-title">Enviar uso de CPU, memória e disco</span><span class="row-hint">A cada 30 s, só enquanto conectado. Nada de arquivos, tela ou nomes de programas.</span></span><input type="checkbox" role="switch" class="switch" id="agent-telemetry"></label>
+                <label class="group-row perm-row" for="agent-relay"><span class="row-text"><span class="row-title">Ligar outros computadores desta rede</span><span class="row-hint">Permite que este computador envie o sinal de Wake-on-LAN para outro PC seu na mesma rede.</span></span><input type="checkbox" role="switch" class="switch" id="agent-relay"></label>
+                <p id="agent-busy" class="group-row inline-alert" data-kind="error" hidden></p>
+                <div class="group-row ua-actions"><button type="button" class="btn btn-destructive" id="btn-agent-unpair">Desvincular</button></div>
+              </div>
+            </section>
+            <p class="group-footer">Exige o "Servidor da organização" acima (o mesmo endereço do painel). Abra o painel no celular em <code>endereço-do-servidor/console/</code>.</p>
+
             <h2 class="section-title" id="updates-title">Atualizações</h2>
             <div class="group" role="group" aria-labelledby="updates-title">
               <label class="group-row perm-row" for="auto-update">

@@ -71,6 +71,8 @@ export function validateAgentMessage(msg) {
       const id = identity(msg);
       return id ? ok({ type: msg.type, ...id }) : fail('invalid_device');
     }
+    case 'agent:unpair':
+      return ok({ type: msg.type });
     case 'agent:capabilities':
       return ok({ type: msg.type, capabilities: normalizeAgentCapabilities(msg.capabilities) });
     case 'agent:telemetry':

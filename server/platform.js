@@ -294,7 +294,7 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
   }
 
   // Remove o vínculo: o computador sai da conta e o agente é desconectado na hora.
-  function removeDevice(userId, deviceId) {
+  function removeDevice(userId, deviceId, eventType = 'device_removed') {
     const row = ownedDevice(userId, deviceId);
     if (!row) return { ok: false, error: 'not_found' };
     db.prepare('DELETE FROM devices WHERE id = ? AND user_id = ?').run(deviceId, userId);
@@ -306,10 +306,18 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
     }
     telemetry.delete(deviceId);
     transient.delete(deviceId);
-    recordEvent(userId, 'device_removed', { deviceId, name: row.name });
+    recordEvent(userId, eventType, { deviceId, name: row.name });
     audit.log('device_removed', { userId, deviceId });
     publish(userId, 'device-removed', { id: deviceId });
     return { ok: true };
+  }
+
+  // Desvinculado no próprio computador (a pessoa clicou em "Desvincular" lá).
+  function agentUnpair(deviceId) {
+    const row = deviceRow(deviceId);
+    if (!row) return { ok: false };
+    const result = removeDevice(row.user_id, deviceId, 'device_unpaired_locally');
+    return result;
   }
 
   /* ---------- Canal do agente ---------- */
@@ -565,6 +573,7 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
     agentConnected,
     agentDisconnected,
     agentTelemetry,
+    agentUnpair,
     agentState,
     isPaired: (deviceId) => Boolean(deviceRow(deviceId)),
     publicKeyFor: (deviceId) => deviceRow(deviceId)?.public_key ?? null,

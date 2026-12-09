@@ -508,6 +508,14 @@ main { flex: 1; outline: none; }
 .code-inline { font-family: var(--font-mono); font-size: var(--text-headline); letter-spacing: 0.04em; user-select: all; }
 .ua-actions { justify-content: flex-end; flex-wrap: wrap; }
 .ua-actions .btn { min-width: 7rem; }
+.agent-pair { flex-wrap: wrap; gap: var(--space-3); }
+.agent-pair .code-input {
+  flex: 1 1 10rem; min-height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--c-separator);
+  border-radius: var(--radius-s); background: var(--c-surface); color: var(--c-text); font: inherit;
+  font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.agent-pair .code-input:disabled { opacity: 0.5; }
+#agent-settings select { font: inherit; min-height: var(--control-h); border-radius: var(--radius-s); }
 .ua-log-box { margin: var(--space-3) var(--space-4) 0; }
 .ua-log-box .event-log { margin-top: var(--space-2); }
 .ua-explain { background: var(--c-warning-soft); border-radius: var(--radius-m); padding: var(--space-3) var(--space-4); }

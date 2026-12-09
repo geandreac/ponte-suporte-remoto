@@ -87,6 +87,18 @@ contextBridge.exposeInMainWorld('ponteDesktop', {
   unattendedCapture: () => ipcRenderer.invoke('ponte:unattended-capture'),
   unattendedEnded: (reason) => ipcRenderer.invoke('ponte:unattended-ended', String(reason ?? '')),
 
+  // Painel Ponte (agente de gerenciamento)
+  agentStatus: () => ipcRenderer.invoke('ponte:agent-status'),
+  agentPair: (code) => ipcRenderer.invoke('ponte:agent-pair', String(code ?? '')),
+  agentUpdate: (input) => ipcRenderer.invoke('ponte:agent-update', {
+    ...(Array.isArray(input?.allowedActions) ? { allowedActions: input.allowedActions.map(String).slice(0, 8) } : {}),
+    ...(typeof input?.wakeRelay === 'boolean' ? { wakeRelay: input.wakeRelay } : {}),
+    ...(typeof input?.telemetry === 'boolean' ? { telemetry: input.telemetry } : {}),
+    ...(Number.isInteger(input?.shutdownDelay) ? { shutdownDelay: input.shutdownDelay } : {}),
+  }),
+  agentUnpair: () => ipcRenderer.invoke('ponte:agent-unpair'),
+  onAgentChanged: listen('ponte:agent-changed'),
+
   // Acesso sem supervisão — quem conecta
   unattendedLocate: (deviceId, address) => ipcRenderer.invoke('ponte:unattended-locate', String(deviceId ?? ''), String(address ?? '')),
   unattendedProof: (challenge, binding, password) => ipcRenderer.invoke('ponte:unattended-proof', {

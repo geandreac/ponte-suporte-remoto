@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const dirs = ['server', 'shared', 'public/js', 'test', 'e2e', 'scripts'];
+const dirs = ['server', 'shared', 'public/js', 'public/console/js', 'desktop', 'test', 'e2e', 'scripts'];
 let failed = 0;
 for (const dir of dirs) {
   let entries = [];

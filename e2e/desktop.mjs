@@ -66,8 +66,9 @@ try {
     assert.equal(probe.process, 'undefined');
     assert.equal(probe.open, true);
     assert.equal(probe.bridge, [
+      'agentPair', 'agentStatus', 'agentUnpair', 'agentUpdate',
       'checkForUpdates', 'chooseSource', 'downloadUpdate', 'getSettings', 'injectInput', 'installUpdate',
-      'lanDiscover', 'lanHostStart', 'lanHostStop', 'lanInviteUsed', 'minimizeOverlay', 'onCaptureTarget',
+      'lanDiscover', 'lanHostStart', 'lanHostStop', 'lanInviteUsed', 'minimizeOverlay', 'onAgentChanged', 'onCaptureTarget',
       'onControlRevoked', 'onNavigate', 'onOverlay', 'onSourceRequest', 'onUnattendedChanged', 'onUnattendedIncoming',
       'onUnattendedRevoked', 'onUpdateStatus', 'openDocs', 'openReleases', 'platform', 'reportFlow',
       'revokeFromOverlay', 'saveSettings', 'setAutoUpdate', 'setAutostart', 'setControlActive', 'signalingUrl',
@@ -165,6 +166,21 @@ try {
     await host.click('.nav-item[data-nav=settings]');
     assert.match(await text(host, '#control-support'), /^Disponível/);
     assert.equal(await host.isDisabled('#auto-update'), !process.env.PONTE_EXECUTABLE);
+    await host.click('.nav-item[data-nav=host]');
+  });
+
+  await step('painel: não vinculado por padrão, tudo desligado e vínculo exige servidor da organização', async () => {
+    await host.click('.nav-item[data-nav=settings]');
+    const status = await host.evaluate(() => window.ponteDesktop.agentStatus());
+    assert.equal(status.paired, false);
+    assert.deepEqual(status.settings.allowedActions, []);
+    assert.equal(status.settings.telemetry, false);
+    await host.waitForSelector('#agent-off', { state: 'visible', timeout: 3000 });
+    assert.equal(await host.isDisabled('#btn-agent-pair'), true);
+    assert.match(await text(host, '#agent-off-hint'), /Servidor da organização/);
+    // Mesmo chamando direto (sem a interface), sem servidor não há vínculo.
+    assert.deepEqual(await host.evaluate(() => window.ponteDesktop.agentPair('ABCD-EFGH')), { ok: false, error: 'no_server' });
+    await host.screenshot({ path: join(OUT, 'desktop-agente.png') });
     await host.click('.nav-item[data-nav=host]');
   });
 
