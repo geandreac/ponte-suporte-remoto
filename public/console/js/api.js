@@ -55,6 +55,10 @@ export const api = {
   remoteAuth: (rid) => request('GET', `/api/remote-auth/${rid}`),
   remoteAuthComplete: (rid, body) => request('POST', `/api/remote-auth/${rid}/complete`, body),
   remoteAuthCancel: (rid) => request('DELETE', `/api/remote-auth/${rid}`),
+  automations: () => request('GET', '/api/automations'),
+  createAutomation: (body) => request('POST', '/api/automations', body),
+  updateAutomation: (id, body) => request('PATCH', `/api/automations/${id}`, body),
+  removeAutomation: (id) => request('DELETE', `/api/automations/${id}`),
   events: ({ before, deviceId, limit = 40 } = {}) => {
     const q = new URLSearchParams({ limit: String(limit) });
     if (before) q.set('before', String(before));

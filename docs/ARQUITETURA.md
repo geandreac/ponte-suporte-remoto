@@ -162,8 +162,8 @@ Celular (PWA /console/) ──HTTPS /api + WSS /live──► Servidor ◄──
                                                      │ SQLite
 ```
 
-**Dados** (`server/migrations.js`, versão 1, reversível): `users`, `web_sessions`, `devices`,
-`pairing_codes`, `commands`, `events`, `server_secrets`.
+**Dados** (`server/migrations.js`, reversível): versão 1 com `users`, `web_sessions`, `devices`,
+`pairing_codes`, `commands`, `events`, `server_secrets`; versão 2 com `automations`.
 
 **Autenticação do painel**: senha com scrypt (`scrypt$1$N$r$p$salt$hash`, N = 2^15) e comparação em
 tempo constante (hash fictício quando a conta não existe). Sessão em cookie `HttpOnly`,
@@ -192,7 +192,19 @@ ou faixa privada).
 
 **API** (`server/api.js`): `/api/auth/*`, `/api/me`, `/api/sessions`, `/api/pairing-codes`,
 `/api/devices/:id` (GET/PATCH/DELETE), `/api/devices/:id/commands`, `/api/commands/:id`,
-`/api/events`. Respostas de erro com código curto (`device_offline`, `confirmation_required`…).
+`/api/events`, `/api/automations`. Respostas de erro com código curto (`device_offline`, `confirmation_required`…).
+
+**Automações** (`shared/automation.js`, `server/automations.js`): ação da mesma lista fechada,
+horário `HH:MM`, dias da semana (bitmask) e fuso IANA da pessoa; a próxima execução é calculada com
+`Intl` (hora inexistente no horário de verão vai para logo depois; hora repetida roda uma vez). Um
+agendador no servidor (a cada 20 s) reserva cada execução com `UPDATE` condicional e cria um
+**comando comum** (`source = 'automation'`, chave de idempotência `automação + horário`), então
+valem as mesmas travas: ação liberada no PC, aviso de 2 minutos antes de desligar/reiniciar,
+computador offline recusa na hora (sem fila). Execução atrasada mais de 10 minutos (servidor fora do
+ar) é pulada e registrada, nunca feita depois. Criar ou trocar para ação destrutiva exige
+`confirm: true`; até 20 por conta; remover o computador apaga as automações dele. Rotas:
+`GET|POST /api/automations`, `PATCH|DELETE /api/automations/:id`; tempo real `automation` e
+`automation-removed`; histórico `automation_created|updated|deleted|run|missed`.
 
 **PWA**: o service worker guarda só a interface; nunca `/api` nem `/live`. Atualização só quando a
 pessoa aceita.

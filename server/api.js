@@ -22,7 +22,7 @@ const VERSION = (() => {
 
 const STATUS = {
   unauthorized: 401, invalid_login: 401, registration_closed: 403, forbidden_origin: 403, not_found: 404,
-  method_not_allowed: 405, email_taken: 409, idempotency_conflict: 409, request_closed: 409, request_not_ready: 409, internal_error: 500, payload_too_large: 413, unsupported_media_type: 415, rate_limited: 429,
+  method_not_allowed: 405, email_taken: 409, idempotency_conflict: 409, request_closed: 409, too_many_automations: 409, request_not_ready: 409, internal_error: 500, payload_too_large: 413, unsupported_media_type: 415, rate_limited: 429,
 };
 
 export function cookieName(secure) {
@@ -73,7 +73,7 @@ function readJson(req) {
   });
 }
 
-export function createApi({ platform, config, secure, now = Date.now, clientIp }) {
+export function createApi({ platform, automations = null, config, secure, now = Date.now, clientIp }) {
   const name = cookieName(secure);
   const limits = {
     ip: createRateLimiter({ capacity: 300, refillPerSecond: 10, now }),
@@ -83,6 +83,7 @@ export function createApi({ platform, config, secure, now = Date.now, clientIp }
     command: createRateLimiter({ capacity: 20, refillPerSecond: 1 / 6, now }),
     pairing: createRateLimiter({ capacity: 10, refillPerSecond: 1 / 60, now }),
     remoteAuth: createRateLimiter({ capacity: 6, refillPerSecond: 1 / 60, now }),
+    automation: createRateLimiter({ capacity: 30, refillPerSecond: 1 / 10, now }),
     ...config.apiRateLimits,
   };
 
@@ -163,6 +164,20 @@ export function createApi({ platform, config, secure, now = Date.now, clientIp }
   route('POST', /^\/api\/remote-auth\/([0-9a-f-]{36})\/complete$/, ({ session, params, body }) => (
     platform.completeRemoteAuth(session.user.id, params[0], { publicKey: body.publicKey, mac: body.mac })));
   route('DELETE', /^\/api\/remote-auth\/([0-9a-f-]{36})$/, ({ session, params }) => platform.cancelRemoteAuth(session.user.id, params[0]));
+
+  // Automações (ações de energia agendadas).
+  if (automations) {
+    route('GET', /^\/api\/automations$/, ({ session }) => ({ automations: automations.list(session.user.id) }));
+    route('POST', /^\/api\/automations$/, ({ session, body }) => {
+      if (!limits.automation.take(session.user.id)) return { error: 'rate_limited' };
+      return automations.create(session.user.id, body);
+    });
+    route('PATCH', /^\/api\/automations\/([0-9a-f-]{36})$/, ({ session, params, body }) => {
+      if (!limits.automation.take(session.user.id)) return { error: 'rate_limited' };
+      return automations.update(session.user.id, params[0], body);
+    });
+    route('DELETE', /^\/api\/automations\/([0-9a-f-]{36})$/, ({ session, params }) => automations.remove(session.user.id, params[0]));
+  }
 
   route('GET', /^\/api\/events$/, ({ session, query }) => ({
     events: platform.listEvents(session.user.id, {

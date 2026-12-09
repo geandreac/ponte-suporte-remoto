@@ -65,9 +65,24 @@ export const API_ERROR = {
   remote_unavailable: 'Ative "Acessar computador sem supervisão" nos Ajustes do Ponte nesse computador.',
   request_closed: 'O pedido já foi encerrado. Comece de novo.',
   request_not_ready: 'Aguarde o código aparecer na tela do computador.',
+  too_many_automations: 'Limite de 20 automações por conta. Apague uma para criar outra.',
+  invalid_time: 'Escolha um horário válido.',
+  invalid_days: 'Escolha pelo menos um dia da semana.',
+  invalid_action: 'Escolha uma ação da lista.',
+  invalid_timezone: 'Fuso horário não reconhecido por este navegador.',
+  invalid_device: 'Escolha um computador.',
 };
 
 // Situação do pedido para autorizar este celular (mensagens para quem está com o celular).
+// Resultado da última execução de uma automação.
+export function automationResult(a) {
+  if (!a.lastResult) return null;
+  if (a.lastResult === 'sent') return { text: `Última: enviada ${relative(a.lastRunAt)}`, tone: 'success' };
+  if (a.lastResult === 'missed') return { text: 'Última: pulada (o servidor estava fora do ar no horário)', tone: 'warning' };
+  const code = a.lastResult.replace(/^rejected:/, '');
+  return { text: `Última: não executada. ${COMMAND_ERROR[code] ?? API_ERROR[code] ?? ''}`.trim(), tone: 'danger' };
+}
+
 export const REMOTE_AUTH = {
   pending: 'Pedido enviado. Aguarde o código aparecer na tela do computador…',
   showing: 'Digite o código que apareceu na tela do computador.',
@@ -96,6 +111,11 @@ export const EVENT = {
   remote_key_rejected: ['Código errado ao autorizar celular', 'i-alert', 'warning'],
   device_offline: ['Ficou offline', 'i-offline'],
   device_sleeping: ['Entrou em suspensão', 'i-moon'],
+  automation_created: ['Automação criada', 'i-zap'],
+  automation_updated: ['Automação alterada', 'i-zap'],
+  automation_deleted: ['Automação apagada', 'i-trash'],
+  automation_run: ['Automação executada', 'i-zap', 'success'],
+  automation_missed: ['Automação pulada (servidor fora do ar no horário)', 'i-alert', 'warning'],
   command_confirmed: ['Comando confirmado', 'i-check', 'success'],
   command_failed: ['Comando falhou', 'i-alert', 'danger'],
   command_rejected: ['Comando recusado', 'i-alert', 'danger'],
@@ -103,12 +123,16 @@ export const EVENT = {
 };
 
 export function eventText(e, deviceName) {
-  const [label, icon, tone] = EVENT[e.type] ?? [e.type, 'i-info'];
+  let [label, icon, tone] = EVENT[e.type] ?? [e.type, 'i-info'];
   const parts = [];
+  // Automação que virou comando recusado (PC offline, ação não liberada…): mostra como falha.
+  const refused = e.type === 'automation_run' && String(e.detail?.result ?? '').startsWith('rejected:');
+  if (refused) [label, icon, tone] = ['Automação não executada', 'i-alert', 'danger'];
   if (e.detail?.action) parts.push(ACTION[e.detail.action]?.label ?? e.detail.action);
   const name = e.detail?.name ?? deviceName(e.deviceId);
   if (name) parts.push(name);
-  if (e.detail?.error) parts.push(COMMAND_ERROR[e.detail.error] ?? e.detail.error);
+  const error = e.detail?.error ?? (refused ? e.detail.result.slice('rejected:'.length) : null);
+  if (error) parts.push(COMMAND_ERROR[error] ?? error);
   return { label, icon, tone, sub: parts.join(' · ') };
 }
 

@@ -147,6 +147,9 @@ Em desenvolvimento; a situação de cada parte está no [ROADMAP.md](ROADMAP.md)
    computador; no Painel, abra **Remoto › Autorizar este aparelho** com você em frente ao PC e
    digite o código que aparece na tela dele. Depois, é só tocar em **Acessar**. Tocar clica,
    arrastar arrasta, segurar faz o clique direito, dois dedos rolam e "Teclado" abre o teclado.
+6. Em **Automações › Nova**, escolha computador, ação, horário e dias (ex.: desligar às 23:00 de
+   segunda a sexta). Desligar, reiniciar e suspender pedem uma confirmação explícita; no horário,
+   o computador recebe um comando comum (com o aviso de 2 minutos para desligar/reiniciar).
 
 Os dados ficam em `data/ponte.db` (SQLite). Em produção, o servidor precisa de disco persistente.
 
@@ -179,9 +182,9 @@ No Windows/macOS, rode sem o `xvfb-run`.
 npm run test:console
 ```
 
-11 etapas do **Painel Ponte** em tela de iPhone e de computador, com o agente real do app
+12 etapas do **Painel Ponte** em tela de iPhone e de computador, com o agente real do app
 vinculado (comandos de energia simulados no sistema): cadastro, vínculo, comandos com confirmação,
-Wake-on-LAN, telemetria, histórico, sessões, teclado e queda de conexão.
+Wake-on-LAN, telemetria, automações, histórico, sessões, teclado e queda de conexão.
 
 ```bash
 xvfb-run -a -s "-screen 0 1280x800x24" npm run test:remote
@@ -221,6 +224,8 @@ build/    ícone e recursos do instalador     .github/workflows/  CI e geração
 - **Instaladores sem assinatura digital**: Windows e macOS exibem avisos de segurança.
 - **Redes diferentes exigem servidor com HTTPS**; redes com NAT restritivo exigem também TURN.
   Na rede local, Wi-Fi com "isolamento de clientes" (comum em redes de visitantes) impede a conexão.
+- **Automações** dependem do servidor estar no ar no horário (se não estiver, são puladas e
+  registradas) e, por enquanto, só avisam dentro do Painel (sem notificação push).
 - **Estado das sessões de suporte em memória**: reiniciar encerra as sessões (contas e computadores
   do painel ficam no banco SQLite).
 - **Gravação** fica no dispositivo de quem presta suporte; um cliente modificado poderia gravar sem

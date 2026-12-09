@@ -170,6 +170,54 @@ try {
       { macAddress: '3C:52:82:1A:2B:3C', broadcastAddress: '255.255.255.255', wolEnabled: true });
   });
 
+  await step('automações: desligar agendado exige confirmação; executa como comando comum; pausa e apaga', async () => {
+    await page.getByRole('link', { name: 'Automações' }).click();
+    await page.getByRole('heading', { name: 'Nenhuma automação' }).waitFor();
+    await page.getByRole('button', { name: 'Criar automação' }).click();
+    await page.getByRole('heading', { name: 'Nova automação' }).waitFor();
+    assert.equal(await page.inputValue('#auto-action'), 'shutdown');
+    assert.equal(await page.locator('.chip[aria-pressed=true]').count(), 5, 'padrão: segunda a sexta');
+    await page.fill('#auto-time', '23:00');
+    await page.locator('#sheet button[type=submit]').click();
+    await page.getByText('Marque a confirmação acima').waitFor();
+    await page.screenshot({ path: join(OUT, 'console-10-automacao-nova.png') });
+    await page.locator('#auto-consent').check();
+    await page.locator('#sheet button[type=submit]').click();
+    const night = page.locator('.automation', { hasText: 'Desligar às 23:00' });
+    await night.waitFor();
+    assert.match(await night.textContent(), /Seg a sex/);
+    assert.match(await night.textContent(), /Próxima:/);
+
+    // Bloquear não é destrutivo: sem caixa de confirmação.
+    await page.getByRole('button', { name: 'Nova' }).click();
+    await page.selectOption('#auto-action', 'lock');
+    assert.equal(await page.isVisible('#auto-consent'), false);
+    await page.fill('#auto-name', 'Bloquear no almoço');
+    await page.fill('#auto-time', '12:00');
+    await page.locator('.chip[aria-label=Sábado]').click();
+    await page.locator('#sheet button[type=submit]').click();
+    const lunch = page.locator('.automation', { hasText: 'Bloquear no almoço' });
+    await lunch.waitFor();
+    assert.match(await lunch.textContent(), /Seg a sáb/);
+
+    // Chega o horário: vira um comando comum, executado pelo agente.
+    const before = executed.length;
+    db.prepare("UPDATE automations SET next_run_at = ? WHERE name = 'Bloquear no almoço'").run(Date.now() - 1000);
+    app.automations.runDue();
+    await lunch.getByText('Última: enviada').waitFor();
+    assert.equal(executed.length, before + 1);
+    const cmd = db.prepare("SELECT action, source FROM commands ORDER BY created_at DESC LIMIT 1").get();
+    assert.deepEqual({ ...cmd }, { action: 'lock', source: 'automation' });
+    await page.screenshot({ path: join(OUT, 'console-11-automacoes.png'), fullPage: true });
+
+    await night.getByRole('switch').click();
+    await night.getByText('Pausada').waitFor();
+    await lunch.getByRole('button', { name: 'Apagar' }).click();
+    await page.locator('dialog .btn-danger-solid').click();
+    await lunch.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.automation').count(), 1);
+  });
+
   await step('início, histórico e perfil com navegação inferior', async () => {
     await page.getByRole('link', { name: 'Início' }).click();
     await page.getByRole('heading', { name: 'Computador principal' }).waitFor();

@@ -327,6 +327,29 @@ dialog.sheet[open] { animation: modal-in var(--d-modal) var(--ease); }
 .desktop-only { display: none; }
 
 /* ---------- Telas largas ---------- */
+/* Automações */
+.automation[data-enabled="false"] .automation-time { color: var(--text-3); }
+.automation-when { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.automation-time { font-size: 1.75rem; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.automation-next { margin: var(--s-1) 0 0; }
+.automation .banner { margin: var(--s-3) 0 0; }
+.automation-actions { display: flex; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-3); }
+.caption[data-tone="success"] { color: var(--success); }
+.caption[data-tone="warning"] { color: var(--warning); }
+.caption[data-tone="danger"] { color: var(--danger); }
+.select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%), linear-gradient(135deg, var(--text-2) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: var(--s-7); }
+.select:disabled { opacity: 0.6; }
+.input[type="time"] { font-variant-numeric: tabular-nums; color-scheme: dark; }
+.chips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.chip {
+  min-height: var(--tap); border-radius: var(--r-field); border: 1px solid var(--line-strong); background: var(--surface-2);
+  color: var(--text-2); font-weight: 600; font-size: var(--t-caption); cursor: pointer; padding: 0;
+  transition: background var(--d-press), color var(--d-press), border-color var(--d-press);
+}
+.chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: rgb(98 214 193 / 45%); }
+.chip:active { transform: scale(0.96); }
+.switch-row label { font-size: var(--t-caption); color: var(--text-1); }
+.switch-row[hidden] { display: none; }
 /* Espera (autorização de aparelho) */
 .progress-wait { display: grid; place-items: center; padding: var(--s-5) 0; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin 900ms linear infinite; }

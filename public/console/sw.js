@@ -4,7 +4,7 @@
 //   enfileirados: offline, nada é executado depois sem a pessoa pedir de novo.
 // - Atualização controlada: a versão nova espera até a pessoa tocar em "Atualizar".
 
-const VERSION = 'ponte-console-v2';
+const VERSION = 'ponte-console-v3';
 const SHELL = [
   './',
   'index.html',
@@ -23,6 +23,7 @@ const SHELL = [
   '../shared/permissions.js',
   '../shared/password-policy.js',
   '../shared/remote-key.js',
+  '../shared/automation.js',
   '../js/remote-keys.js',
 ];
 

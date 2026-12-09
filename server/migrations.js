@@ -9,6 +9,9 @@
 // - commands ......... comandos de energia e seu ciclo de vida (resultado embutido: 1:1)
 // - events ........... histórico/auditoria por conta (retenção limitada, ver eventRetentionDays)
 // - server_secrets ... segredos do servidor (chave de pseudonimização de rede)
+//
+// v2:
+// - automations ...... ações de energia agendadas (horário local + dias da semana + fuso)
 
 export const MIGRATIONS = [
   {
@@ -105,6 +108,33 @@ export const MIGRATIONS = [
       DROP TABLE devices;
       DROP TABLE web_sessions;
       DROP TABLE users;
+    `,
+  },
+  {
+    version: 2,
+    up: `
+      CREATE TABLE automations (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        name TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL,
+        time TEXT NOT NULL,            -- 'HH:MM' no fuso abaixo
+        days INTEGER NOT NULL,         -- bits: 0 = domingo … 6 = sábado
+        timezone TEXT NOT NULL,        -- IANA, ex.: America/Sao_Paulo
+        enabled INTEGER NOT NULL DEFAULT 1,
+        next_run_at INTEGER,
+        last_run_at INTEGER,
+        last_command_id TEXT,
+        last_result TEXT,              -- 'sent' | 'rejected:<erro>' | 'missed'
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX automations_user ON automations(user_id);
+      CREATE INDEX automations_due ON automations(enabled, next_run_at);
+    `,
+    down: `
+      DROP TABLE automations;
     `,
   },
 ];

@@ -22,6 +22,15 @@ const store = {
   devices: new Map(),
   commands: new Map(), // id -> comando
   lastByDevice: new Map(), // deviceId -> id do último comando
+  automations: null, // Map id -> automação; null até a tela de Automações carregar
+  async loadAutomations() {
+    const { automations } = await api.automations();
+    this.automations = new Map(automations.map((a) => [a.id, a]));
+    emitChange();
+  },
+  automationList() {
+    return [...(this.automations?.values() ?? [])].sort((a, b) => a.time.localeCompare(b.time) || a.createdAt - b.createdAt);
+  },
   deviceList() {
     return [...this.devices.values()].sort((a, b) => a.pairedAt - b.pairedAt);
   },
@@ -127,6 +136,8 @@ function onLive(msg) {
       store.devices = new Map(msg.data.devices.map((d) => [d.id, d]));
       store.loaded = true;
       emitChange();
+      // Reconectou: as automações podem ter mudado enquanto estava sem conexão.
+      if (store.automations) store.loadAutomations().catch(() => {});
       break;
     case 'device':
       store.devices.set(msg.data.id, msg.data);
@@ -157,6 +168,15 @@ function onLive(msg) {
       }
       break;
     }
+    case 'automation':
+      if (store.automations) {
+        store.automations.set(msg.data.id, msg.data);
+        emitChange();
+      }
+      break;
+    case 'automation-removed':
+      if (store.automations?.delete(msg.data.id)) emitChange();
+      break;
     case 'remote-auth':
       // Etapas da autorização de celular: quem estiver acompanhando (a folha aberta) escuta.
       window.dispatchEvent(new CustomEvent('ponte:remote-auth', { detail: msg.data }));
@@ -205,6 +225,7 @@ function signedOut(message) {
   store.devices.clear();
   store.commands.clear();
   store.lastByDevice.clear();
+  store.automations = null;
   showAuth(message);
 }
 

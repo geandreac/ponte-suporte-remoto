@@ -13,6 +13,10 @@
   que não pode ser copiada. Revogável em Ajustes; o aviso de acesso e de controle continua visível.
 - Controle pelo toque (tocar, arrastar, segurar para clique direito, dois dedos para rolar) e botão
   "Teclado" para digitar no computador pelo celular.
+- **Automações** no Painel: desligar, reiniciar, suspender, bloquear ou ligar em horário fixo, nos
+  dias escolhidos e no fuso de quem criou (com horário de verão). Ações destrutivas exigem
+  confirmação; cada execução vira um comando comum com as mesmas travas do computador e fica no
+  histórico; execução atrasada pelo servidor fora do ar é pulada, nunca feita depois.
 
 ## 0.3.1
 - Correção: depois de uma tentativa sem supervisão recusada, o computador podia ficar até 30 s

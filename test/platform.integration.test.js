@@ -348,6 +348,37 @@ test('Isolamento: um usuário não vê nem controla computadores de outro', asyn
   await sleep(50);
 });
 
+test('Automações: confirmação, validação, isolamento e aviso ao vivo', async () => {
+  const aliceLive = await live(alice.cookie);
+  await aliceLive.next('snapshot');
+  const body = { deviceId: pc.deviceId, name: 'Desligar à noite', action: 'shutdown', time: '23:00', days: [1, 2, 3, 4, 5], timezone: 'America/Sao_Paulo' };
+  assert.equal((await api('POST', '/api/automations', { cookie: alice.cookie, body })).data.error, 'confirmation_required');
+  assert.equal((await api('POST', '/api/automations', { cookie: alice.cookie, body: { ...body, time: '7h', confirm: true } })).status, 400);
+  assert.equal((await api('POST', '/api/automations', { cookie: alice.cookie, body: { ...body, action: 'format_disk', confirm: true } })).status, 400);
+  const created = await api('POST', '/api/automations', { cookie: alice.cookie, body: { ...body, confirm: true } });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const { automation } = created.data;
+  assert.equal(automation.enabled, true);
+  assert.ok(automation.nextRunAt > Date.now());
+  assert.equal((await aliceLive.next('automation')).data.id, automation.id);
+
+  // Bob não vê, não cria no PC da Alice, não edita nem apaga.
+  assert.deepEqual((await api('GET', '/api/automations', { cookie: bob.cookie })).data.automations, []);
+  assert.equal((await api('POST', '/api/automations', { cookie: bob.cookie, body: { ...body, confirm: true } })).status, 404);
+  assert.equal((await api('PATCH', `/api/automations/${automation.id}`, { cookie: bob.cookie, body: { enabled: false } })).status, 404);
+  assert.equal((await api('DELETE', `/api/automations/${automation.id}`, { cookie: bob.cookie })).status, 404);
+
+  const paused = await api('PATCH', `/api/automations/${automation.id}`, { cookie: alice.cookie, body: { enabled: false } });
+  assert.equal(paused.data.automation.enabled, false);
+  assert.equal(paused.data.automation.nextRunAt, null);
+  assert.equal((await api('DELETE', `/api/automations/${automation.id}`, { cookie: alice.cookie })).status, 200);
+  assert.equal((await aliceLive.next('automation-removed')).data.id, automation.id);
+  assert.deepEqual((await api('GET', '/api/automations', { cookie: alice.cookie })).data.automations, []);
+  const types = (await api('GET', '/api/events', { cookie: alice.cookie })).data.events.map((e) => e.type);
+  assert.ok(types.includes('automation_created') && types.includes('automation_deleted'));
+  aliceLive.ws.close();
+});
+
 test('Autorizar celular: código só na tela do PC; servidor repassa e não consegue trocar a chave', async () => {
   // Sem acesso sem supervisão no PC: indisponível.
   let a = await agentAuth(pc);

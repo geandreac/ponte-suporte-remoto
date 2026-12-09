@@ -11,6 +11,7 @@ import { attachSignaling, clientIp } from './signaling.js';
 import { createApi } from './api.js';
 import { createLive } from './live.js';
 import { createPlatform } from './platform.js';
+import { createAutomations } from './automations.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MOUNTS = [
@@ -117,10 +118,11 @@ export function createApp(config, { now = Date.now, auditWrite, db = null } = {}
   const audit = createAuditLog({ write: auditWrite, file: config.auditLogFile, now });
   const ice = createIceProvider({ ...config, now });
   const platform = db ? createPlatform({ db, now, audit, options: config.platform }) : null;
+  const automations = platform ? createAutomations({ db, platform, now, audit }) : null;
   let live = null;
   if (platform) {
     api = createApi({
-      platform, config, secure: tls || config.trustProxy, now, clientIp: (req) => clientIp(req, config.trustProxy),
+      platform, automations, config, secure: tls || config.trustProxy, now, clientIp: (req) => clientIp(req, config.trustProxy),
     });
     live = createLive({ platform, api, config });
   }
@@ -130,6 +132,9 @@ export function createApp(config, { now = Date.now, auditWrite, db = null } = {}
   const sweeper = platform ? setInterval(() => platform.sweep(), 60 * 60_000) : null;
   sweeper?.unref?.();
   platform?.sweep();
+  // Agenda das automações: confere a cada 20 s (atraso máximo pequeno, custo desprezível).
+  const scheduler = automations ? setInterval(() => automations.runDue(), 20_000) : null;
+  scheduler?.unref?.();
 
   return {
     server,
@@ -138,6 +143,7 @@ export function createApp(config, { now = Date.now, auditWrite, db = null } = {}
     tls,
     ice,
     platform,
+    automations,
     listen() {
       return new Promise((resolve) => server.listen(config.port, config.host, () => resolve(server.address())));
     },
@@ -145,6 +151,7 @@ export function createApp(config, { now = Date.now, auditWrite, db = null } = {}
       signaling.close();
       live?.close();
       clearInterval(sweeper);
+      clearInterval(scheduler);
       platform?.close();
       audit.close();
       return new Promise((resolve) => server.close(() => resolve()));

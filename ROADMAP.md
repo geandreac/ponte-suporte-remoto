@@ -55,14 +55,16 @@ Diagnóstico que originou este plano: [docs/DIAGNOSTICO.md](docs/DIAGNOSTICO.md)
 | Controle pelo toque (tocar, arrastar, segurar = clique direito, dois dedos = rolar) e teclado do celular | ✅ |
 | Tela da sessão otimizada para celular (paisagem, zoom com pinça, barra de atalhos de teclado) | ⏳ hoje: tela da sessão responsiva + "Tela cheia" |
 | Vínculo por QR code | ⏳ (hoje: código de 8 caracteres) |
-| Automações | ⏳ tela indica "Em desenvolvimento" |
+| **Automações**: desligar, reiniciar, suspender, bloquear ou ligar em horário fixo (dias da semana, fuso da pessoa, horário de verão), com confirmação para ações destrutivas, pausar/editar/apagar e resultado da última execução | ✅ (migração v2) |
+| Automações por condição (ex.: avisar quando o PC ficar offline) | ⏳ |
 | Notificações push (Web Push com consentimento) | ⏳ hoje só avisos dentro do app |
 | Alexa | ⏳ apenas planejada; nada simulado |
 
 ## Próximas prioridades
 
-1. **Automações** (migração v2): agendamentos de energia com confirmação e registro.
-2. **Web Push** com chaves VAPID e consentimento por dispositivo.
+1. **Web Push** com chaves VAPID e consentimento por dispositivo (avisos de automação executada,
+   pulada ou recusada fora do app).
+2. Automações por condição (computador offline há X minutos) usando o Web Push.
 3. Sessão remota no celular: modo paisagem, zoom com pinça e atalhos (Ctrl, Alt, Tab, Esc).
 4. Vínculo por QR code, uso de rede na telemetria, histórico de sessões remotas.
 5. Documento de arquitetura para Alexa (vinculação OAuth de conta, escopos restritos).

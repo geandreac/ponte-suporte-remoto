@@ -655,6 +655,7 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
 
   return {
     db,
+    publish,
     onPublish(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

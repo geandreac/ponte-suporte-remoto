@@ -2,12 +2,13 @@
 // as partes que mudam em tempo real (sem perder o que a pessoa está digitando).
 
 import { checkPassword } from '/shared/password-policy.js';
+import { AUTOMATION_ACTIONS, describeDays, WEEKDAYS } from '/shared/automation.js';
 import { ACTION_INFO, normalizeBroadcast, normalizeMac } from '/shared/power.js';
 import { AUTH_CODE_PATTERN, authMac, generateKeyPair, normalizeAuthCode } from '/shared/remote-key.js';
 import { deleteRemoteKey, listRemoteKeys, remoteKeysSupported, saveRemoteKey } from '/js/remote-keys.js';
 import { api, newKey } from './api.js';
 import {
-  ACTION, API_ERROR, COMMAND_ERROR, dateTime, day, eventText, formatId, greeting, relative, REMOTE_AUTH, time,
+  ACTION, API_ERROR, automationResult, COMMAND_ERROR, dateTime, day, eventText, formatId, greeting, relative, REMOTE_AUTH, time,
 } from './format.js';
 import {
   $, button, commandProgress, confirmDialog, deviceHeader, emptyState, errorState, field, h, icon, metrics,
@@ -653,14 +654,232 @@ export function remote(ctx) {
 
 /* ================= Automações ================= */
 
-export function automations() {
-  return h('section', { class: 'screen', 'aria-labelledby': 'auto-title' }, [
-    h('header', { class: 'page-head' }, [h('h1', { id: 'auto-title', text: 'Automações' })]),
-    emptyState({
-      iconName: 'i-zap', title: 'Em desenvolvimento',
-      text: 'Agendar desligamento, ligar em horário programado e avisos de computador offline chegam na próxima etapa. Nada aqui executa ações ainda.',
-    }),
+const HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const WEEKDAY_NAMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const AUTOMATION_HINT = {
+  shutdown: 'O computador mostra um aviso 2 minutos antes; quem estiver nele pode cancelar.',
+  restart: 'O computador mostra um aviso 2 minutos antes; quem estiver nele pode cancelar.',
+  sleep: 'Para ligar de novo à distância, o Wake-on-LAN precisa estar configurado.',
+  lock: 'Bloqueia a tela; nada é fechado e ninguém perde trabalho.',
+  wake: 'Precisa do Wake-on-LAN configurado e de outro computador seu ligado na mesma rede.',
+};
+
+const nextRunText = (a) => {
+  if (!a.enabled) return 'Pausada';
+  if (!a.nextRunAt) return 'Sem próxima execução';
+  const when = new Date(a.nextRunAt).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return `Próxima: ${when}`;
+};
+
+// Aviso quando a automação não vai conseguir rodar do jeito que está (sem esconder o problema).
+function automationWarning(d, action) {
+  if (!d) return null;
+  if (action === 'wake') return d.network?.wolEnabled && d.network?.macAddress ? null : 'Wake-on-LAN ainda não configurado neste computador.';
+  if (!d.capabilities?.power?.includes(action)) return `${ACTION[action].label} ainda não foi liberado no próprio computador (Ponte › Ajustes › Painel Ponte). Até lá, a automação é recusada.`;
+  return null;
+}
+
+function automationCard(ctx, a) {
+  const d = ctx.store.devices.get(a.deviceId);
+  const info = ACTION[a.action];
+  const result = automationResult(a);
+  const warning = a.enabled ? automationWarning(d, a.action) : null;
+  const toggle = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: a.enabled, 'aria-label': `${a.name}: ${a.enabled ? 'ativa' : 'pausada'}` });
+  toggle.addEventListener('change', async () => {
+    toggle.disabled = true;
+    try {
+      await api.updateAutomation(a.id, { enabled: toggle.checked });
+      toast(toggle.checked ? 'Automação ativada.' : 'Automação pausada.', 'success');
+    } catch (err) {
+      toggle.checked = !toggle.checked;
+      toast(apiMessage(err), 'danger');
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+  const tzNote = a.timezone !== HERE_TZ ? ` (${a.timezone})` : '';
+  return h('article', { class: 'card automation', 'aria-label': a.name, dataset: { enabled: String(a.enabled) } }, [
+    h('div', { class: 'device-head' }, [
+      h('span', { class: 'device-icon', dataset: { state: a.enabled ? 'online' : 'offline' } }, icon(info.icon)),
+      h('span', { class: 'device-title' }, [
+        h('strong', { text: a.name }),
+        h('span', { class: 'device-meta', text: `${info.label} · ${d?.name ?? 'Computador removido'}` }),
+      ]),
+      toggle,
+    ]),
+    h('div', { class: 'automation-when' }, [
+      h('span', { class: 'automation-time', text: a.time }),
+      h('span', { class: 'muted', text: `${describeDays(a.days)}${tzNote}` }),
+    ]),
+    h('p', { class: 'caption automation-next', text: nextRunText(a) }),
+    result ? h('p', { class: 'caption', dataset: { tone: result.tone }, text: result.text }) : null,
+    warning ? h('div', { class: 'banner', dataset: { tone: 'warning' } }, [icon('i-alert'), h('span', { text: warning })]) : null,
+    h('div', { class: 'automation-actions' }, [
+      button('Editar', { variant: 'btn-ghost btn-sm', iconName: 'i-edit', onClick: () => automationSheet(ctx, a) }),
+      button('Apagar', { variant: 'btn-ghost btn-sm', iconName: 'i-trash', onClick: () => removeAutomation(a) }),
+    ]),
   ]);
+}
+
+async function removeAutomation(a) {
+  const ok = await confirmDialog({ title: `Apagar "${a.name}"?`, text: 'Ela deixa de rodar na hora. O histórico das execuções continua guardado.', confirmLabel: 'Apagar', destructive: true });
+  if (!ok) return;
+  try {
+    await api.removeAutomation(a.id);
+    toast('Automação apagada.', 'success');
+  } catch (err) {
+    toast(apiMessage(err), 'danger');
+  }
+}
+
+// Criar (sem `current`) ou editar uma automação. O computador não muda numa edição.
+async function automationSheet(ctx, current = null) {
+  const devices = ctx.store.deviceList();
+  const editing = Boolean(current);
+  const state = {
+    deviceId: current?.deviceId ?? devices.find((d) => d.agentConnected)?.id ?? devices[0]?.id,
+    action: current?.action ?? 'shutdown',
+    days: new Set(current?.days ?? [1, 2, 3, 4, 5]),
+  };
+  const saved = await openSheet((close) => {
+    const deviceSelect = h('select', { id: 'auto-device', class: 'select', disabled: editing },
+      devices.map((d) => h('option', { value: d.id, text: d.name, selected: d.id === state.deviceId })));
+    const actionSelect = h('select', { id: 'auto-action', class: 'select' },
+      AUTOMATION_ACTIONS.map((act) => h('option', { value: act, text: ACTION[act].label, selected: act === state.action })));
+    const timeInput = h('input', { id: 'auto-time', type: 'time', class: 'input', value: current?.time ?? '23:00', required: true, 'aria-describedby': 'auto-time-err' });
+    const nameInput = h('input', { id: 'auto-name', class: 'input', value: current?.name ?? '', maxLength: 64, autocomplete: 'off', placeholder: 'Ex.: Desligar à noite' });
+    const hint = h('p', { class: 'field-hint', id: 'auto-action-hint' });
+    const warn = h('div', { class: 'banner', dataset: { tone: 'warning' }, hidden: true });
+    const consent = h('input', { type: 'checkbox', id: 'auto-consent', class: 'switch' });
+    const consentText = h('label', { for: 'auto-consent' });
+    const consentRow = h('div', { class: 'switch-row' }, [consent, consentText]);
+    const formError = h('p', { class: 'field-error', role: 'alert' });
+    const chips = h('div', { class: 'chips', role: 'group', 'aria-labelledby': 'auto-days-label' },
+      [1, 2, 3, 4, 5, 6, 0].map((day) => {
+        const chip = h('button', {
+          type: 'button', class: 'chip', text: WEEKDAYS[day].charAt(0).toUpperCase() + WEEKDAYS[day].slice(1),
+          'aria-pressed': String(state.days.has(day)), 'aria-label': WEEKDAY_NAMES[day], dataset: { day: String(day) },
+        });
+        chip.addEventListener('click', () => {
+          if (state.days.has(day)) state.days.delete(day);
+          else state.days.add(day);
+          chip.setAttribute('aria-pressed', String(state.days.has(day)));
+          refresh();
+        });
+        return chip;
+      }));
+    const daysSummary = h('p', { class: 'field-hint' });
+    const tz = current?.timezone ?? HERE_TZ;
+
+    // Confirmação explícita só quando a ação é destrutiva e é nova (criar ou trocar a ação).
+    const needsConsent = () => ACTION_INFO[state.action]?.destructive && (!editing || state.action !== current.action);
+    function refresh() {
+      state.deviceId = deviceSelect.value;
+      state.action = actionSelect.value;
+      hint.textContent = AUTOMATION_HINT[state.action];
+      const w = automationWarning(ctx.store.devices.get(state.deviceId), state.action);
+      warn.hidden = !w;
+      warn.replaceChildren(icon('i-alert'), h('span', { text: w ?? '' }));
+      daysSummary.textContent = state.days.size ? describeDays([...state.days]) : 'Escolha pelo menos um dia.';
+      consentRow.hidden = !needsConsent();
+      const device = ctx.store.devices.get(state.deviceId)?.name ?? 'o computador';
+      consentText.textContent = `Entendo que ${device} vai ${ACTION[state.action].verb} sozinho nesse horário, mesmo com alguém usando.`;
+    }
+    deviceSelect.addEventListener('change', refresh);
+    actionSelect.addEventListener('change', () => {
+      consent.checked = false;
+      refresh();
+    });
+    refresh();
+
+    const submit = button(editing ? 'Salvar' : 'Criar automação', { type: 'submit', variant: 'btn-primary' });
+    const form = h('form', { novalidate: true }, [
+      h('h2', { id: 'sheet-title', text: editing ? 'Editar automação' : 'Nova automação' }),
+      h('div', { class: 'field' }, [h('label', { for: 'auto-device', text: 'Computador' }), deviceSelect]),
+      h('div', { class: 'field' }, [h('label', { for: 'auto-action', text: 'O que fazer' }), actionSelect, hint]),
+      warn,
+      h('div', { class: 'field' }, [
+        h('label', { for: 'auto-time', text: 'Horário' }), timeInput,
+        h('p', { class: 'field-hint', text: `Fuso: ${tz}${tz === HERE_TZ ? ' (deste aparelho)' : ''}` }),
+        h('p', { class: 'field-error', id: 'auto-time-err' }),
+      ]),
+      h('div', { class: 'field' }, [h('span', { class: 'field-label', id: 'auto-days-label', text: 'Dias' }), chips, daysSummary]),
+      h('div', { class: 'field' }, [h('label', { for: 'auto-name', text: 'Nome (opcional)' }), nameInput]),
+      consentRow,
+      formError,
+      h('div', { class: 'sheet-actions' }, [button('Cancelar', { variant: 'btn-ghost', onClick: () => close(null) }), submit]),
+    ]);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      formError.textContent = '';
+      showFieldError('auto-time', '');
+      if (!/^\d{2}:\d{2}$/.test(timeInput.value)) return showFieldError('auto-time', API_ERROR.invalid_time);
+      if (!state.days.size) return (formError.textContent = API_ERROR.invalid_days);
+      if (needsConsent() && !consent.checked) {
+        formError.textContent = 'Marque a confirmação acima para agendar esta ação.';
+        return consent.focus();
+      }
+      const name = nameInput.value.trim() || `${ACTION[state.action].label} às ${timeInput.value}`;
+      const body = { name, action: state.action, time: timeInput.value, days: [...state.days], timezone: tz, confirm: needsConsent() ? true : undefined };
+      setBusy(submit, true);
+      try {
+        const res = editing ? await api.updateAutomation(current.id, body) : await api.createAutomation({ ...body, deviceId: state.deviceId });
+        close(res.automation);
+      } catch (err) {
+        formError.textContent = apiMessage(err);
+      } finally {
+        setBusy(submit, false);
+      }
+    });
+    return form;
+  });
+  if (saved) toast(editing ? 'Automação salva.' : 'Automação criada.', 'success');
+}
+
+export function automations(ctx) {
+  const list = h('div');
+  const add = button('Nova', { variant: 'btn-primary btn-sm', iconName: 'i-plus', onClick: () => automationSheet(ctx) });
+  const root = h('section', { class: 'screen', 'aria-labelledby': 'auto-title' }, [
+    h('header', { class: 'page-head' }, [
+      h('div', {}, [h('h1', { id: 'auto-title', text: 'Automações' }), h('p', { class: 'page-sub', text: 'Ações de energia em horários fixos.' })]),
+      add,
+    ]),
+    list,
+    h('div', { class: 'banner section' }, [icon('i-info'), h('span', { text: 'Como funciona: no horário, o servidor envia um comando comum ao computador, que segue as mesmas regras de um toque seu (ação liberada no PC, aviso na tela, histórico). Desligar e reiniciar avisam 2 minutos antes. Se o servidor estiver fora do ar no horário, a automação é pulada, nunca executada horas depois.' })]),
+  ]);
+  let failed = null;
+  function render() {
+    add.disabled = !ctx.store.loaded || !ctx.store.devices.size;
+    if (failed) return list.replaceChildren(errorState(apiMessage(failed), load));
+    if (!ctx.store.automations || !ctx.store.loaded) return list.replaceChildren(skeleton('skeleton-card'));
+    const all = ctx.store.automationList();
+    if (!ctx.store.devices.size && !all.length) {
+      return list.replaceChildren(emptyState({ iconName: 'i-zap', title: 'Vincule um computador primeiro', text: 'As automações agem nos computadores da sua conta.', action: h('a', { class: 'btn btn-primary', href: '#/dispositivos', text: 'Ver dispositivos' }) }));
+    }
+    if (!all.length) {
+      return list.replaceChildren(emptyState({
+        iconName: 'i-zap', title: 'Nenhuma automação',
+        text: 'Ex.: desligar o computador do escritório às 23:00 de segunda a sexta, ou bloquear a tela no fim do expediente.',
+        action: button('Criar automação', { variant: 'btn-primary', iconName: 'i-plus', onClick: () => automationSheet(ctx) }),
+      }));
+    }
+    list.replaceChildren(...all.map((a) => automationCard(ctx, a)));
+  }
+  async function load() {
+    failed = null;
+    render();
+    try {
+      await ctx.store.loadAutomations();
+    } catch (err) {
+      failed = err;
+      render();
+    }
+  }
+  ctx.onChange(render);
+  load();
+  // O texto "Última: enviada há X min" envelhece: atualiza a cada minuto enquanto a tela está aberta.
+  const tick = setInterval(() => (root.isConnected ? render() : clearInterval(tick)), 60_000);
+  return root;
 }
 
 /* ================= Histórico ================= */
