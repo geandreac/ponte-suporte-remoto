@@ -153,9 +153,54 @@ Implementado no app de computador (0.3.0):
 Requisitos e protocolo: [ACESSO-SEM-SUPERVISAO.md](ACESSO-SEM-SUPERVISAO.md). Implantação e
 validação: [MIGRACAO-ORACLE.md](MIGRACAO-ORACLE.md).
 
+## Painel Ponte (plataforma de gerenciamento)
+
+Em desenvolvimento ([ROADMAP.md](../ROADMAP.md)). Três partes:
+
+```
+Celular (PWA /console/) ──HTTPS /api + WSS /live──► Servidor ◄──WSS /ws (agent:*)── App de computador (agente)
+                                                     │ SQLite
+```
+
+**Dados** (`server/migrations.js`, versão 1, reversível): `users`, `web_sessions`, `devices`,
+`pairing_codes`, `commands`, `events`, `server_secrets`.
+
+**Autenticação do painel**: senha com scrypt (`scrypt$1$N$r$p$salt$hash`, N = 2^15) e comparação em
+tempo constante (hash fictício quando a conta não existe). Sessão em cookie `HttpOnly`,
+`SameSite=Strict`, `Secure` com prefixo `__Host-` quando há HTTPS; o banco guarda só o SHA-256 do
+token. Expira por inatividade (7 dias) e prazo absoluto (30 dias); pode ser revogada em Perfil.
+Toda mutação exige `Origin` permitido e `Content-Type: application/json` (proteção CSRF).
+Limites de taxa por IP, por conta e por usuário.
+
+**Vínculo do computador**: o painel gera um código de uso único (10 min, até 5 ativos). O app cria
+uma chave Ed25519 nova, assina o código com prefixo de domínio (`ponte-agent-pair-v1`) e o servidor
+registra a chave pública. Reconexões usam desafio assinado (`ponte-agent-auth-v1`). A chave fica no
+cofre do sistema (`safeStorage`).
+
+**Comandos de energia** (`shared/power.js`): lista fechada (`shutdown`, `restart`, `sleep`, `lock`,
+`cancel_shutdown`, `wake`), nunca comandos livres. Ciclo: `pending → sent → received → executed →
+confirmed`, ou `failed`/`rejected`/`expired`. "Confirmado" só quando há evidência (o computador caiu
+depois de desligar; voltou depois de reiniciar ou acordar). Ações destrutivas exigem `confirm: true`;
+cada pedido tem chave de idempotência; computador desligado não recebe fila de comandos.
+No computador, cada ação precisa ser liberada em Ajustes (tudo desligado por padrão), o atraso de
+desligamento nunca é menor que o mínimo local e IDs repetidos são ignorados.
+
+**Wake-on-LAN**: o servidor não envia pacotes para a internet. Ele escolhe outro computador da
+mesma conta na mesma rede (dica de rede = HMAC do IP público com chave secreta do servidor) que
+tenha o relay ligado; esse computador envia o pacote mágico para broadcast local (255.255.255.255
+ou faixa privada).
+
+**API** (`server/api.js`): `/api/auth/*`, `/api/me`, `/api/sessions`, `/api/pairing-codes`,
+`/api/devices/:id` (GET/PATCH/DELETE), `/api/devices/:id/commands`, `/api/commands/:id`,
+`/api/events`. Respostas de erro com código curto (`device_offline`, `confirmation_required`…).
+
+**PWA**: o service worker guarda só a interface; nunca `/api` nem `/live`. Atualização só quando a
+pessoa aceita.
+
 ## Próximos passos recomendados
 
-1. Autenticação de técnicos (contas, OIDC/passkeys) e exibir identidade verificada na aprovação.
+1. Usar as contas do painel para identificar técnicos (identidade verificada na aprovação), com
+   passkeys como próximo passo.
 2. TURN próprio (coturn) com `use-auth-secret` — já suportado pelo servidor.
 3. Persistência compartilhada (Redis) para múltiplas instâncias e reinícios sem derrubar sessões.
 4. Acesso não assistido (com as salvaguardas acima).

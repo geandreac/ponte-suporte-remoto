@@ -104,6 +104,7 @@ pelo botão **Reiniciar e atualizar**, nunca durante uma sessão). No macOS, no 
 | **Acessar computador sem supervisão** (senha fixa por computador, rede local e internet; app de computador) | ✅ ([como funciona](docs/MIGRACAO-ORACLE.md#4-senha-fixa-por-computador--como-foi-implementada)) |
 | Implantação na Oracle Cloud Free (HTTPS automático + TURN próprio) | ✅ arquivos e guia ([docs/MIGRACAO-ORACLE.md](docs/MIGRACAO-ORACLE.md)); a VM depende da sua conta |
 | Assinatura digital dos instaladores | ⛔ Requer certificados pagos (Apple Developer, Authenticode) |
+| **Painel Ponte** (PWA em `/console/`): contas, computadores vinculados, ligar/desligar/reiniciar/suspender/bloquear, Wake-on-LAN, telemetria | 🟡 em desenvolvimento, não lançado ([ROADMAP.md](ROADMAP.md)) |
 
 ## Desenvolvimento
 
@@ -131,13 +132,27 @@ npm run dist
 
 Gera o instalador do sistema atual em `dist/` (`dist:linux`, `dist:win`, `dist:mac` para escolher).
 
+## Painel Ponte (gerenciar computadores pelo celular)
+
+Em desenvolvimento; a situação de cada parte está no [ROADMAP.md](ROADMAP.md).
+
+1. Suba o servidor (`npm start`) e abra `http://localhost:8080/console/`. A primeira conta criada
+   vira a dona do servidor; depois o cadastro fecha (veja `REGISTRATION` em
+   [docs/IMPLANTACAO.md](docs/IMPLANTACAO.md)).
+2. No painel, **Dispositivos › Adicionar** gera um código de 8 caracteres (vale 10 minutos).
+3. No computador, **Ajustes › Painel Ponte**, digite o código. Depois, ainda no computador, ligue
+   só as ações que quiser permitir (todas começam desligadas).
+4. No celular, instale o painel pela opção "Adicionar à tela de início" do navegador.
+
+Os dados ficam em `data/ponte.db` (SQLite). Em produção, o servidor precisa de disco persistente.
+
 ## Testes
 
 ```bash
 npm test
 ```
 
-81 testes unitários e de integração (servidor real + WebSocket): permissões, consentimento,
+130 testes unitários e de integração (servidor real + WebSocket): permissões, consentimento,
 expiração, bloqueio por tentativas, retomada, encerramento, protocolo, log sem segredos, TURN,
 arquivos e ajustes do app.
 
@@ -153,8 +168,16 @@ xvfb-run -a -s "-screen 0 1280x800x24" npm run test:desktop
 ```
 
 15 etapas no **app Electron real**: duas janelas, seletor de tela, isolamento de segurança,
-Ajustes, rede local (descoberta UDP + TLS validado) e controle remoto movendo o mouse real. Com `PONTE_EXECUTABLE=dist/linux-unpacked/ponte` testa o executável empacotado.
+Ajustes, rede local (descoberta UDP + TLS validado), controle remoto movendo o mouse real e Painel Ponte desvinculado por padrão. Com `PONTE_EXECUTABLE=dist/linux-unpacked/ponte` testa o executável empacotado.
 No Windows/macOS, rode sem o `xvfb-run`.
+
+```bash
+npm run test:console
+```
+
+11 etapas do **Painel Ponte** em tela de iPhone e de computador, com o agente real do app
+vinculado (comandos de energia simulados no sistema): cadastro, vínculo, comandos com confirmação,
+Wake-on-LAN, telemetria, histórico, sessões, teclado e queda de conexão.
 
 ## Estrutura
 
@@ -168,7 +191,8 @@ build/    ícone e recursos do instalador     .github/workflows/  CI e geração
 ```
 
 - Arquitetura e segurança: [docs/ARQUITETURA.md](docs/ARQUITETURA.md)
-- Diretrizes visuais aplicadas: [docs/DESIGN.md](docs/DESIGN.md)
+- Diretrizes visuais aplicadas: [docs/DESIGN.md](docs/DESIGN.md) · painel: [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md)
+- Situação do produto: [ROADMAP.md](ROADMAP.md)
 - Implantação do servidor: [docs/IMPLANTACAO.md](docs/IMPLANTACAO.md)
 
 ## Limitações
@@ -184,7 +208,8 @@ build/    ícone e recursos do instalador     .github/workflows/  CI e geração
 - **Instaladores sem assinatura digital**: Windows e macOS exibem avisos de segurança.
 - **Redes diferentes exigem servidor com HTTPS**; redes com NAT restritivo exigem também TURN.
   Na rede local, Wi-Fi com "isolamento de clientes" (comum em redes de visitantes) impede a conexão.
-- **Estado do servidor em memória**: reiniciar encerra as sessões.
+- **Estado das sessões de suporte em memória**: reiniciar encerra as sessões (contas e computadores
+  do painel ficam no banco SQLite).
 - **Gravação** fica no dispositivo de quem presta suporte; um cliente modificado poderia gravar sem
   avisar (como qualquer pessoa pode filmar a tela que vê).
 - **Validação de arquivos** reduz riscos, mas não substitui antivírus.

@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## Não publicado
+- **Painel Ponte** (PWA em `/console/`) para gerenciar computadores pelo celular: contas com
+  sessões revogáveis, vínculo por código, detalhes e telemetria, ligar (Wake-on-LAN por outro
+  computador da rede), desligar, reiniciar, suspender e bloquear, com confirmação e acompanhamento
+  real de cada etapa; histórico e perfil.
+- App de computador: **Ajustes › Painel Ponte** para vincular e liberar cada ação (tudo desligado
+  por padrão), telemetria e relay de Wake-on-LAN opcionais.
+- Servidor: banco SQLite com migrações, API com proteção CSRF e limites de taxa.
+
 ## 0.3.1
 - Correção: depois de uma tentativa sem supervisão recusada, o computador podia ficar até 30 s
   impedindo mudanças nos Ajustes (sessão órfã contada como "em andamento"). Quem conecta agora

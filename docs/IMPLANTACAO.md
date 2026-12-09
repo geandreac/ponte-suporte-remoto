@@ -14,6 +14,10 @@
 | `TURN_SECRET` | — | Mesmo valor de `static-auth-secret` do coturn |
 | `ICE_TRANSPORT_POLICY` | `all` | `relay` força TURN (esconde IPs entre os participantes) |
 | `AUDIT_LOG_FILE` | stdout | Arquivo do log de auditoria (criado com permissão 600) |
+| `DATABASE_FILE` | `data/ponte.db` | Banco do painel (contas, computadores, comandos, eventos). Precisa de disco persistente |
+| `REGISTRATION` | `first-user` | `first-user`: só a primeira conta pode se cadastrar; `open`: qualquer pessoa; `closed`: ninguém |
+| `SESSION_IDLE_HOURS`, `SESSION_MAX_DAYS` | 168, 30 | Login do painel expira por inatividade e por prazo máximo |
+| `EVENT_RETENTION_DAYS` | 90 | Por quanto tempo o histórico do painel é guardado |
 | `INVITE_TTL_SECONDS`, `JOIN_REQUEST_TTL_SECONDS`, `RECONNECT_GRACE_SECONDS`, `MAX_SESSION_MINUTES`, `MAX_FAILED_ATTEMPTS` | 600, 120, 30, 240, 5 | Prazos e limites |
 
 ## Rede local (sem servidor)
@@ -41,6 +45,9 @@ Comportamento do plano gratuito (confirme os termos atuais em render.com/free):
 - O serviço pode reiniciar: como o estado das sessões fica em memória, sessões em andamento caem
   e o app informa; basta conectar de novo.
 - Os logs do Render recebem o log de auditoria (eventos e IPs; nunca códigos, tokens ou conteúdo).
+- **O disco do plano gratuito é apagado a cada reinício**: contas e computadores do Painel Ponte
+  se perdem. Para o painel, use a Oracle (volume `ponte_data` no `docker-compose.yml`) ou um plano
+  pago do Render com disco persistente montado em `/app/data`.
 
 Se a rede do trabalho bloquear a conexão direta entre os computadores, configure TURN (abaixo).
 
