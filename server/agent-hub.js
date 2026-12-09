@@ -94,6 +94,9 @@ export function createAgentHub({ platform, audit, send, now = Date.now }) {
     'agent:command-update'(conn, msg) {
       platform.agentCommandUpdate(conn.agent.deviceId, msg);
     },
+    'agent:remote-auth-update'(conn, msg) {
+      platform.agentRemoteAuthUpdate(conn.agent.deviceId, msg);
+    },
   };
 
   return {

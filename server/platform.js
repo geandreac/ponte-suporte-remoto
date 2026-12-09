@@ -12,7 +12,9 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { checkPassword } from '../shared/password-policy.js';
+import { REMOTE_AUTH_FINAL } from '../shared/agent-protocol.js';
 import { ACTION_INFO, clampDelay, FINAL_STATUS, normalizeBroadcast, normalizeMac } from '../shared/power.js';
+import { MAC_PATTERN, SPKI_PATTERN } from '../shared/remote-key.js';
 import { sanitizeName } from '../shared/protocol.js';
 import { transaction } from './db.js';
 import { dummyHash, hashPassword, verifyPassword } from './passwords.js';
@@ -25,6 +27,7 @@ export const PLATFORM_DEFAULTS = Object.freeze({
   commandTtlMs: 30_000, // prazo para o agente confirmar o recebimento
   eventRetentionDays: 90,
   registration: 'first-user', // 'open' | 'first-user' | 'closed'
+  remoteAuthTtlMs: 3 * 60_000, // pedido para autorizar um celular
 });
 
 // Janela para confirmar o efeito depois de executado.
@@ -51,6 +54,7 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
   const transient = new Map(); // deviceId -> { state, until }
   const listeners = new Set(); // (userId, type, data) => void
   const commandTimers = new Map();
+  const remoteAuths = new Map(); // requestId -> { id, userId, deviceId, remoteDeviceId, status, expiresAt }
 
   const publish = (userId, type, data) => {
     for (const l of listeners) l(userId, type, data);
@@ -530,6 +534,103 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
     }
   }
 
+  /* ---------- Autorizar celular para acesso remoto ---------- */
+  // O servidor só repassa: quem decide é o computador, com o código mostrado na tela dele.
+  // Nada disso é guardado no banco; um pedido vive alguns minutos na memória.
+
+  const presentRemoteAuth = (r) => ({
+    id: r.id, deviceId: r.deviceId, remoteDeviceId: r.remoteDeviceId, status: r.status, expiresAt: r.expiresAt,
+  });
+
+  function setRemoteAuth(r, status) {
+    if (REMOTE_AUTH_FINAL.has(r.status)) return;
+    r.status = status;
+    publish(r.userId, 'remote-auth', presentRemoteAuth(r));
+    if (!REMOTE_AUTH_FINAL.has(status)) return;
+    clearTimeout(r.timer);
+    // Fica consultável por um tempo curto (o celular pode ter perdido o evento ao vivo).
+    r.timer = setTimeout(() => remoteAuths.delete(r.id), 5 * 60_000);
+    r.timer.unref?.();
+    if (status === 'approved') recordEvent(r.userId, 'remote_key_authorized', { deviceId: r.deviceId, name: r.deviceName });
+    else if (status === 'wrong_code') recordEvent(r.userId, 'remote_key_rejected', { deviceId: r.deviceId, name: r.deviceName });
+  }
+
+  function startRemoteAuth(userId, deviceId, { name } = {}) {
+    const row = ownedDevice(userId, deviceId);
+    if (!row) return { error: 'not_found' };
+    const agent = agents.get(deviceId);
+    if (!agent) return { error: 'device_offline' };
+    const remote = json(row.capabilities, {}).remote;
+    if (!remote?.deviceId) return { error: 'remote_unavailable' };
+    // Um pedido por vez para cada computador.
+    for (const r of remoteAuths.values()) {
+      if (r.deviceId === deviceId && !REMOTE_AUTH_FINAL.has(r.status)) {
+        agent.send('agent:remote-auth', { requestId: r.id, phase: 'cancel' });
+        setRemoteAuth(r, 'cancelled');
+      }
+    }
+    const label = sanitizeName(typeof name === 'string' ? name : '').slice(0, 64) || 'Celular';
+    const r = {
+      id: randomUUID(), userId, deviceId, deviceName: row.name, remoteDeviceId: remote.deviceId, name: label,
+      status: 'pending', expiresAt: now() + opts.remoteAuthTtlMs,
+    };
+    r.timer = setTimeout(() => {
+      if (REMOTE_AUTH_FINAL.has(r.status)) return;
+      agents.get(deviceId)?.send('agent:remote-auth', { requestId: r.id, phase: 'cancel' });
+      setRemoteAuth(r, 'expired');
+    }, opts.remoteAuthTtlMs);
+    r.timer.unref?.();
+    remoteAuths.set(r.id, r);
+    agent.send('agent:remote-auth', { requestId: r.id, phase: 'start', name: label });
+    audit.log('remote_auth_started', { userId, deviceId });
+    return { ok: true, request: { ...presentRemoteAuth(r), name: label } };
+  }
+
+  const ownedRemoteAuth = (userId, id) => {
+    const r = remoteAuths.get(id);
+    return r && r.userId === userId ? r : null;
+  };
+
+  function getRemoteAuth(userId, id) {
+    const r = ownedRemoteAuth(userId, id);
+    return r ? { request: presentRemoteAuth(r) } : { error: 'not_found' };
+  }
+
+  function completeRemoteAuth(userId, id, { publicKey, mac } = {}) {
+    const r = ownedRemoteAuth(userId, id);
+    if (!r) return { error: 'not_found' };
+    if (typeof publicKey !== 'string' || !SPKI_PATTERN.test(publicKey) || typeof mac !== 'string' || !MAC_PATTERN.test(mac)) {
+      return { error: 'invalid_message' };
+    }
+    if (r.status !== 'showing') return { error: REMOTE_AUTH_FINAL.has(r.status) ? 'request_closed' : 'request_not_ready' };
+    const agent = agents.get(r.deviceId);
+    if (!agent) {
+      setRemoteAuth(r, 'failed');
+      return { error: 'device_offline' };
+    }
+    agent.send('agent:remote-auth', { requestId: r.id, phase: 'complete', publicKey, mac });
+    setRemoteAuth(r, 'verifying');
+    return { ok: true, request: presentRemoteAuth(r) };
+  }
+
+  function cancelRemoteAuth(userId, id) {
+    const r = ownedRemoteAuth(userId, id);
+    if (!r) return { error: 'not_found' };
+    if (!REMOTE_AUTH_FINAL.has(r.status)) {
+      agents.get(r.deviceId)?.send('agent:remote-auth', { requestId: r.id, phase: 'cancel' });
+      setRemoteAuth(r, 'cancelled');
+    }
+    return { ok: true, request: presentRemoteAuth(r) };
+  }
+
+  function agentRemoteAuthUpdate(deviceId, { requestId, status }) {
+    const r = remoteAuths.get(requestId);
+    if (!r || r.deviceId !== deviceId) return;
+    // "showing" só faz sentido antes de o celular enviar a chave.
+    if (status === 'showing' && r.status !== 'pending') return;
+    setRemoteAuth(r, status);
+  }
+
   /* ---------- Manutenção ---------- */
 
   function sweep() {
@@ -548,6 +649,8 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
   function close() {
     for (const timer of commandTimers.values()) clearTimeout(timer);
     commandTimers.clear();
+    for (const r of remoteAuths.values()) clearTimeout(r.timer);
+    remoteAuths.clear();
   }
 
   return {
@@ -582,6 +685,11 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
     getCommand,
     listCommands,
     agentCommandUpdate,
+    startRemoteAuth,
+    getRemoteAuth,
+    completeRemoteAuth,
+    cancelRemoteAuth,
+    agentRemoteAuthUpdate,
     listEvents,
     recordEvent,
     summary(userId) {

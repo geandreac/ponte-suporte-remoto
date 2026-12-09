@@ -8,6 +8,8 @@
 // - Força bruta: atraso progressivo por dispositivo, bloqueio de 15 min após 5 falhas seguidas e
 //   bloqueio até desbloqueio local após 20 falhas em 24 h.
 // - Log de segurança local sem senhas, chaves, tela ou arquivos.
+// - Celulares autorizados (Painel Ponte): em vez da senha, provam a posse de uma chave ECDSA
+//   autorizada aqui, presencialmente, com um código mostrado só nesta tela (shared/remote-key.js).
 
 import {
   createHash, createHmac, createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, scrypt as scryptCb, sign,
@@ -19,6 +21,7 @@ import { promisify } from 'node:util';
 import { deviceIdFromDigest, registrationPayload } from '../shared/device-identity.js';
 import { checkPassword } from '../shared/password-policy.js';
 import { normalizePermissions } from '../shared/permissions.js';
+import { importPublicKey, techIdFor, verifyAuthMac, verifyProof } from '../shared/remote-key.js';
 
 const scrypt = promisify(scryptCb);
 
@@ -93,7 +96,7 @@ export class UnattendedStore {
       deviceName: s.deviceName,
       allowNewDevices: s.allowNewDevices,
       permissions: { ...s.permissions },
-      devices: s.devices.map(({ id, name, addedAt, lastUsedAt }) => ({ id, name, addedAt, lastUsedAt })),
+      devices: s.devices.map(({ id, name, addedAt, lastUsedAt, kind }) => ({ id, name, addedAt, lastUsedAt, kind: kind ?? 'password' })),
       lockedUntil: s.lockout.lockedUntil,
       hardLocked: s.lockout.lockedUntil === -1,
       enabledAt: s.enabledAt,
@@ -253,13 +256,14 @@ export class UnattendedStore {
   }
 
   // Verifica a prova do técnico. Devolve { ok, permissions } ou { ok: false, error, retryAfter }.
-  async verify({ challengeId, mac, techId, techName = '', binding, ip = '' }) {
+  async verify({ challengeId, mac, signature, techId, techName = '', binding, ip = '' }) {
     if (!this.enabled) return { ok: false, error: 'not_enabled', retryAfter: 0 };
     const t = this.#now();
     const lock = this.#state.lockout;
     const challenge = this.#challenges.get(challengeId);
     this.#challenges.delete(challengeId); // uso único
     if (!challenge || challenge.expiresAt <= t) return { ok: false, error: 'expired', retryAfter: 0 };
+    if (signature !== undefined) return this.#verifyKey({ challenge, signature, techId, binding, ip, t });
 
     if (lock.lockedUntil === -1) {
       await this.log('auth_blocked', { reason: 'hard_lock', techId, techName, ip });
@@ -274,6 +278,11 @@ export class UnattendedStore {
     if (wait > 0) {
       await this.log('auth_blocked', { reason: 'too_soon', techId, techName, ip });
       return { ok: false, error: 'too_soon', retryAfter: Math.ceil(wait / 1000) };
+    }
+    // Um ID de celular autorizado só entra pela assinatura, nunca pela senha.
+    if (this.#state.devices.some((d) => d.id === techId && d.kind === 'key')) {
+      await this.log('auth_rejected', { reason: 'key_device_password', techId, ip });
+      return { ok: false, error: 'device_not_allowed', retryAfter: 0 };
     }
     const known = this.#state.devices.some((d) => d.id === techId);
     if (!known && !this.#state.allowNewDevices) {
@@ -318,6 +327,54 @@ export class UnattendedStore {
     await this.#save();
     await this.log('auth_success', { techId, techName, ip, newDevice: !existing });
     return { ok: true, permissions: { ...this.#state.permissions }, newDevice: !existing };
+  }
+
+  // Celular autorizado: assinatura não se adivinha, então só o bloqueio total (que pede ação
+  // local) vale aqui; o bloqueio temporário por senhas erradas não tranca o dono para fora.
+  async #verifyKey({ challenge, signature, techId, binding, ip, t }) {
+    const lock = this.#state.lockout;
+    const device = this.#state.devices.find((d) => d.id === techId && d.kind === 'key');
+    if (lock.lockedUntil === -1) {
+      await this.log('auth_blocked', { reason: 'hard_lock', techId, techName: device?.name, ip });
+      return { ok: false, error: 'locked', retryAfter: 0 };
+    }
+    if (!device) {
+      await this.log('auth_rejected', { reason: 'device_not_allowed', techId, ip });
+      return { ok: false, error: 'device_not_allowed', retryAfter: 0 };
+    }
+    const ok = await verifyProof(device.publicKey, signature, {
+      deviceId: this.#state.deviceId, nonce: challenge.nonce, techId, binding,
+    });
+    if (!ok) {
+      await this.log('auth_failed', { method: 'key', techId, techName: device.name, ip });
+      return { ok: false, error: 'bad_signature', retryAfter: 0 };
+    }
+    device.lastUsedAt = t;
+    await this.#save();
+    await this.log('auth_success', { method: 'key', techId, techName: device.name, ip });
+    return { ok: true, permissions: { ...this.#state.permissions }, newDevice: false, techName: device.name };
+  }
+
+  // Autoriza a chave de um celular. `code` é o código mostrado nesta tela; a prova `mac` mostra
+  // que quem enviou a chave viu o código (o servidor que repassou não viu).
+  async authorizeKey({ code, publicKey, mac, name }) {
+    if (!this.enabled) return { ok: false, error: 'not_enabled' };
+    const label = String(name ?? '').slice(0, 64);
+    if (!(await importPublicKey(publicKey))) return { ok: false, error: 'invalid_key' };
+    const fields = { deviceId: this.#state.deviceId, publicKey, name: label };
+    if (!(await verifyAuthMac(code, mac, fields))) {
+      await this.log('key_rejected', { techName: label });
+      return { ok: false, error: 'wrong_code' };
+    }
+    const techId = await techIdFor(publicKey);
+    const t = this.#now();
+    this.#state.devices = [
+      ...this.#state.devices.filter((d) => d.id !== techId),
+      { id: techId, name: label, kind: 'key', publicKey, addedAt: t, lastUsedAt: 0 },
+    ].slice(-MAX_DEVICES);
+    await this.#save();
+    await this.log('key_authorized', { techId, techName: label });
+    return { ok: true, techId, summary: this.summary };
   }
 
   isAuthorized(techId) {

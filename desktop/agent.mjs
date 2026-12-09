@@ -14,7 +14,7 @@ import { mkdir, readFile, rename, rm, statfs, writeFile } from 'node:fs/promises
 import os from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { validateAgentCommand } from '../shared/agent-protocol.js';
+import { validateAgentCommand, validateRemoteAuth } from '../shared/agent-protocol.js';
 import { agentAuthPayload, agentPairPayload, deviceIdFromDigest } from '../shared/device-identity.js';
 import { clampDelay, magicPacket, normalizeBroadcast, POWER_ACTIONS } from '../shared/power.js';
 
@@ -288,11 +288,14 @@ export class ManagementAgent {
   #pairing = null; // { code, resolve }
   status = 'offline'; // offline | connecting | online | unpaired | error
 
-  // deps: { execFile, createSocket, collectMetrics, onStatus, onCommand, onUnpaired, name, os, version, now, WebSocketImpl }
+  // deps: { execFile, createSocket, collectMetrics, onStatus, onCommand, onUnpaired, name, os, version, now, WebSocketImpl,
+  //         remoteAccess() -> { deviceId } | null, onRemoteAuth(msg, report) }
   constructor({ store, url, ...deps }) {
     this.#store = store;
     this.#url = url;
-    this.#deps = { now: Date.now, onStatus() {}, onCommand() {}, onUnpaired() {}, WebSocketImpl: WebSocket, ...deps };
+    this.#deps = {
+      now: Date.now, onStatus() {}, onCommand() {}, onUnpaired() {}, remoteAccess: () => null, onRemoteAuth() {}, WebSocketImpl: WebSocket, ...deps,
+    };
   }
 
   get url() {
@@ -308,9 +311,13 @@ export class ManagementAgent {
     if (this.#ws?.readyState === 1) this.#ws.send(JSON.stringify({ type, ...data }));
   }
 
+  #capabilities() {
+    return { ...this.#store.capabilities(), remote: this.#deps.remoteAccess() };
+  }
+
   #identity() {
     return {
-      name: this.#deps.name, os: this.#deps.os, agentVersion: this.#deps.version, capabilities: this.#store.capabilities(),
+      name: this.#deps.name, os: this.#deps.os, agentVersion: this.#deps.version, capabilities: this.#capabilities(),
     };
   }
 
@@ -406,6 +413,14 @@ export class ManagementAgent {
       case 'agent:command':
         await this.handleCommand(msg);
         return;
+      case 'agent:remote-auth': {
+        // Autorizar um celular: quem decide é a pessoa neste computador (código na tela daqui).
+        const parsed = validateRemoteAuth(msg);
+        if (!parsed.ok) return;
+        const { requestId } = parsed.value;
+        await this.#deps.onRemoteAuth(parsed.value, (status) => this.#send('agent:remote-auth-update', { requestId, status }));
+        return;
+      }
       default:
     }
   }
@@ -431,7 +446,7 @@ export class ManagementAgent {
   // A pessoa mudou o que este computador permite: avisa o servidor na hora.
   refreshCapabilities() {
     if (this.status !== 'online') return;
-    this.#send('agent:capabilities', { capabilities: this.#store.capabilities() });
+    this.#send('agent:capabilities', { capabilities: this.#capabilities() });
     this.#ready();
   }
 

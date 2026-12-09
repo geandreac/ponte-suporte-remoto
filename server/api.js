@@ -22,7 +22,7 @@ const VERSION = (() => {
 
 const STATUS = {
   unauthorized: 401, invalid_login: 401, registration_closed: 403, forbidden_origin: 403, not_found: 404,
-  method_not_allowed: 405, email_taken: 409, idempotency_conflict: 409, internal_error: 500, payload_too_large: 413, unsupported_media_type: 415, rate_limited: 429,
+  method_not_allowed: 405, email_taken: 409, idempotency_conflict: 409, request_closed: 409, request_not_ready: 409, internal_error: 500, payload_too_large: 413, unsupported_media_type: 415, rate_limited: 429,
 };
 
 export function cookieName(secure) {
@@ -82,6 +82,7 @@ export function createApi({ platform, config, secure, now = Date.now, clientIp }
     register: createRateLimiter({ capacity: 5, refillPerSecond: 1 / 300, now }),
     command: createRateLimiter({ capacity: 20, refillPerSecond: 1 / 6, now }),
     pairing: createRateLimiter({ capacity: 10, refillPerSecond: 1 / 60, now }),
+    remoteAuth: createRateLimiter({ capacity: 6, refillPerSecond: 1 / 60, now }),
     ...config.apiRateLimits,
   };
 
@@ -152,6 +153,16 @@ export function createApi({ platform, config, secure, now = Date.now, clientIp }
     const command = platform.getCommand(session.user.id, params[0]);
     return command ? { command } : { error: 'not_found' };
   });
+
+  // Autorizar este celular a acessar um computador (o código aparece só na tela do computador).
+  route('POST', /^\/api\/devices\/(\d{9})\/remote-auth$/, ({ session, params, body }) => {
+    if (!limits.remoteAuth.take(session.user.id)) return { error: 'rate_limited' };
+    return platform.startRemoteAuth(session.user.id, params[0], { name: body.name });
+  });
+  route('GET', /^\/api\/remote-auth\/([0-9a-f-]{36})$/, ({ session, params }) => platform.getRemoteAuth(session.user.id, params[0]));
+  route('POST', /^\/api\/remote-auth\/([0-9a-f-]{36})\/complete$/, ({ session, params, body }) => (
+    platform.completeRemoteAuth(session.user.id, params[0], { publicKey: body.publicKey, mac: body.mac })));
+  route('DELETE', /^\/api\/remote-auth\/([0-9a-f-]{36})$/, ({ session, params }) => platform.cancelRemoteAuth(session.user.id, params[0]));
 
   route('GET', /^\/api\/events$/, ({ session, query }) => ({
     events: platform.listEvents(session.user.id, {

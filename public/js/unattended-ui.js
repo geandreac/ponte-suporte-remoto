@@ -20,6 +20,19 @@ const LOG_TEXT = {
   auth_blocked: 'Tentativa bloqueada',
   auth_rejected: 'Dispositivo não autorizado',
   session_ended: 'Sessão encerrada',
+  key_requested: 'Pedido para autorizar celular',
+  key_authorized: 'Celular autorizado',
+  key_rejected: 'Código incorreto ao autorizar celular',
+};
+
+const REMOTE_AUTH_DONE = {
+  approved: (n) => [`${n} autorizado.`, 'success'],
+  wrong_code: () => ['Código incorreto: o celular não foi autorizado.', 'error'],
+  cancelled: () => ['Pedido para autorizar celular cancelado.', 'info'],
+  expired: () => ['O pedido para autorizar o celular expirou.', 'info'],
+  busy: () => ['Pedido cancelado: há uma sessão em andamento.', 'error'],
+  unavailable: () => ['Pedido cancelado: o acesso sem supervisão foi desativado.', 'info'],
+  failed: () => ['Não foi possível autorizar o celular.', 'error'],
 };
 
 const ERRORS = {
@@ -81,7 +94,11 @@ export function setupUnattendedSettings(desktop, { onStatus } = {}) {
       list.append(el('li', { className: 'group-row' }, [
         el('span', { className: 'row-text' }, [
           el('span', { className: 'row-title' }, d.name || 'Dispositivo sem nome'),
-          el('span', { className: 'row-hint' }, `Autorizado em ${when(d.addedAt)} · último acesso ${when(d.lastUsedAt)}`),
+          el('span', { className: 'row-hint' }, [
+            d.kind === 'key' ? 'Celular (Painel Ponte)' : 'Com a senha',
+            `autorizado em ${when(d.addedAt)}`,
+            d.lastUsedAt ? `último acesso ${when(d.lastUsedAt)}` : 'ainda não usado',
+          ].join(' · ')),
         ]),
         revoke,
       ]));
@@ -197,6 +214,33 @@ export function setupUnattendedSettings(desktop, { onStatus } = {}) {
   $('ua-autostart').addEventListener('change', async (e) => {
     const r = await desktop.setAutostart(e.target.checked);
     e.target.checked = r.enabled;
+  });
+
+  /* ----- Autorizar celular (pedido vindo do Painel Ponte) ----- */
+  let remoteAuthId = null;
+  desktop.onRemoteAuth((info) => {
+    const dlg = $('dlg-remote-auth');
+    if (info.done) {
+      if (info.requestId === remoteAuthId) {
+        remoteAuthId = null;
+        closeDialog(dlg);
+      }
+      const [text, kind] = (REMOTE_AUTH_DONE[info.status] ?? REMOTE_AUTH_DONE.failed)(info.name || 'Celular');
+      toast(text, kind);
+      return;
+    }
+    remoteAuthId = info.requestId;
+    $('ra-name').textContent = info.name || 'Um celular';
+    $('ra-code').textContent = info.code;
+    openDialog(dlg);
+  });
+  $('btn-ra-cancel').addEventListener('click', () => {
+    if (remoteAuthId) desktop.remoteAuthCancel(remoteAuthId);
+  });
+  // Esc também cancela o pedido (não só fecha a janela).
+  $('dlg-remote-auth').addEventListener('cancel', (e) => {
+    e.preventDefault();
+    if (remoteAuthId) desktop.remoteAuthCancel(remoteAuthId);
   });
 
   desktop.onUnattendedChanged(render);

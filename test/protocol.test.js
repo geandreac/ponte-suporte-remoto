@@ -75,6 +75,13 @@ test('mensagens de autenticação do acesso sem supervisão: limites rígidos', 
   assert.equal(validateDataMessage({ ...ch, N: 2 ** 10 }).ok, false, 'fraco demais');
   assert.equal(validateDataMessage({ type: 'auth-response', id: 'c1', mac: `${'x'.repeat(43)}=`, techId: 'tec-1' }).ok, true);
   assert.equal(validateDataMessage({ type: 'auth-response', id: 'c1', mac: 'curto', techId: 'tec-1' }).ok, false);
+  // Celular autorizado: assinatura de 64 bytes no lugar do HMAC; nunca os dois nem nenhum.
+  const sig = `${'A'.repeat(86)}==`;
+  const signed = validateDataMessage({ type: 'auth-response', id: 'c1', signature: sig, techId: 'kabc' });
+  assert.deepEqual(signed.value, { type: 'auth-response', id: 'c1', signature: sig, techId: 'kabc' });
+  assert.equal(validateDataMessage({ type: 'auth-response', id: 'c1', signature: sig, mac: `${'x'.repeat(43)}=`, techId: 'k' }).ok, false);
+  assert.equal(validateDataMessage({ type: 'auth-response', id: 'c1', techId: 'k' }).ok, false);
+  assert.equal(validateDataMessage({ type: 'auth-response', id: 'c1', signature: 'curta==', techId: 'k' }).ok, false);
   const res = validateDataMessage({ type: 'auth-result', id: 'c1', ok: false, error: 'locked', retryAfter: 999999 });
   assert.equal(res.value.retryAfter, 86400);
   assert.equal(validateClientMessage({ type: 'unattended:connect', deviceId: '123 456 789', name: 'Eu', requested: { view: true } }).value.deviceId, '123456789');

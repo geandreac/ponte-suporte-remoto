@@ -501,7 +501,8 @@ export class HostController extends SessionController {
     if (!this.unattended || this.authenticated || this.#authBusy || msg.id !== this.#challenge?.id) return;
     this.#authBusy = true;
     const binding = this.link.fingerprintBinding();
-    const result = await this.platform.unattendedVerify({ challengeId: msg.id, mac: msg.mac, techId: msg.techId, binding });
+    const proof = msg.signature ? { signature: msg.signature } : { mac: msg.mac };
+    const result = await this.platform.unattendedVerify({ challengeId: msg.id, ...proof, techId: msg.techId, binding });
     this.link?.sendJson({
       type: 'auth-result', id: msg.id, ok: result.ok, error: result.error ?? '', retryAfter: result.retryAfter ?? 0,
     });
@@ -515,7 +516,10 @@ export class HostController extends SessionController {
     clearTimeout(this.#authTimer);
     this.authenticated = true;
     this.startedAt = Date.now();
-    this._log(`${this.peerName} entrou com a senha do acesso sem supervisão.`, 'warn');
+    if (result.techName) this.peerName = result.techName;
+    this._log(msg.signature
+      ? `${this.peerName} entrou pelo Painel Ponte (celular autorizado).`
+      : `${this.peerName} entrou com a senha do acesso sem supervisão.`, 'warn');
     const granted = resolveGrant({ requested: this.requested, granted: result.permissions, capabilities: this.capabilities });
     if (granted.view) {
       try {
@@ -651,6 +655,7 @@ export class ViewerController extends SessionController {
   unattended = false;
   authError = null;
   #password = null;
+  #keyAuth = null;
 
   constructor({ signaling, platform = null }) {
     super({ role: 'viewer', signaling });
@@ -659,14 +664,18 @@ export class ViewerController extends SessionController {
 
   // Conectar a um computador com acesso sem supervisão. A senha fica só na memória até virar
   // a prova (no processo principal) e é descartada; nunca é enviada nem guardada.
-  async connectUnattended({ deviceId, password, name, requested }) {
+  // Celular autorizado: em vez da senha, `keyAuth(challenge, binding)` assina o desafio com a
+  // chave guardada no navegador (não exportável) e devolve { signature, techId }.
+  async connectUnattended({ deviceId, password = null, keyAuth = null, name, requested }) {
     if (!this._transition('tech_join')) return;
     this.unattended = true;
     this.#password = password;
+    this.#keyAuth = keyAuth;
     try {
       await this.signaling.ensureConnected();
     } catch {
       this.#password = null;
+      this.#keyAuth = null;
       this._transition('error');
       this._emit('notice', { code: 'signaling_unreachable' });
       return;
@@ -675,8 +684,18 @@ export class ViewerController extends SessionController {
   }
 
   async _onAuthChallenge(msg) {
-    if (!this.unattended || !this.#password) return;
+    if (!this.unattended) return;
     const binding = this.link.fingerprintBinding();
+    if (this.#keyAuth) {
+      const keyAuth = this.#keyAuth;
+      this.#keyAuth = null; // um desafio por conexão
+      const proof = await keyAuth(msg, binding).catch(() => null);
+      if (!proof) return this.end('auth_error');
+      this.link?.sendJson({ type: 'auth-response', id: msg.id, signature: proof.signature, techId: proof.techId });
+      this._log('Prova da chave deste aparelho enviada.');
+      return;
+    }
+    if (!this.#password) return;
     const proof = await this.platform?.unattendedProof(msg, binding, this.#password);
     this.#password = null;
     if (!proof) return this.end('auth_error');

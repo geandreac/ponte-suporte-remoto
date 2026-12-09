@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld('ponteDesktop', {
   unattendedChallenge: () => ipcRenderer.invoke('ponte:unattended-challenge'),
   unattendedVerify: (input) => ipcRenderer.invoke('ponte:unattended-verify', {
     challengeId: String(input?.challengeId ?? ''), mac: String(input?.mac ?? ''),
+    ...(typeof input?.signature === 'string' ? { signature: input.signature } : {}),
     techId: String(input?.techId ?? ''), binding: String(input?.binding ?? ''),
   }),
   unattendedCapture: () => ipcRenderer.invoke('ponte:unattended-capture'),
@@ -97,6 +98,8 @@ contextBridge.exposeInMainWorld('ponteDesktop', {
     ...(Number.isInteger(input?.shutdownDelay) ? { shutdownDelay: input.shutdownDelay } : {}),
   }),
   agentUnpair: () => ipcRenderer.invoke('ponte:agent-unpair'),
+  onRemoteAuth: listen('ponte:remote-auth'),
+  remoteAuthCancel: (requestId) => ipcRenderer.invoke('ponte:remote-auth-cancel', String(requestId ?? '').slice(0, 64)),
   onAgentChanged: listen('ponte:agent-changed'),
 
   // Acesso sem supervisão — quem conecta

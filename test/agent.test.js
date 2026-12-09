@@ -165,6 +165,40 @@ test('Comandos: só o que a pessoa liberou no PC; atraso mínimo local; nunca ex
   await sleep(100);
 });
 
+test('Celular: PC anuncia o acesso remoto e decide a autorização; servidor só repassa', async () => {
+  let remote = null;
+  const seen = [];
+  const { agent } = makeAgent(store, {
+    remoteAccess: () => remote,
+    onRemoteAuth: async (msg, report) => {
+      seen.push(msg);
+      if (msg.phase === 'start') report('showing');
+      if (msg.phase === 'complete') report('approved');
+    },
+  });
+  agent.start();
+  await sleep(300);
+  assert.equal(app.platform.startRemoteAuth(user.id, deviceId, {}).error, 'remote_unavailable');
+
+  remote = { deviceId: '987654321' };
+  agent.refreshCapabilities();
+  await sleep(150);
+  assert.deepEqual(app.platform.getDevice(user.id, deviceId).capabilities.remote, { deviceId: '987654321' });
+
+  const { request } = app.platform.startRemoteAuth(user.id, deviceId, { name: 'iPhone' });
+  await sleep(150);
+  assert.equal(app.platform.getRemoteAuth(user.id, request.id).request.status, 'showing');
+  const done = app.platform.completeRemoteAuth(user.id, request.id, { publicKey: `${'A'.repeat(122)}==`, mac: `${'B'.repeat(43)}=` });
+  assert.equal(done.request.status, 'verifying');
+  await sleep(150);
+  assert.equal(app.platform.getRemoteAuth(user.id, request.id).request.status, 'approved');
+  assert.deepEqual(seen.map((m) => m.phase), ['start', 'complete']);
+  assert.equal(seen[0].name, 'iPhone');
+
+  agent.stop();
+  await sleep(100);
+});
+
 test('Desvincular no PC: computador sai da conta e a chave é apagada', async () => {
   const { agent } = makeAgent(store);
   agent.start();

@@ -3,6 +3,7 @@
 
 import { POWER_ACTIONS } from './power.js';
 import { sanitizeName, SESSION_ID_PATTERN } from './protocol.js';
+import { MAC_PATTERN, SPKI_PATTERN } from './remote-key.js';
 
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -19,7 +20,44 @@ const text = (v, max) => (typeof v === 'string' ? sanitizeName(v).slice(0, max) 
 export function normalizeAgentCapabilities(input) {
   const src = isObject(input) ? input : {};
   const power = Array.isArray(src.power) ? AGENT_ACTIONS.filter((a) => src.power.includes(a)) : [];
-  return { power, wakeRelay: src.wakeRelay === true, telemetry: src.telemetry === true };
+  // `remote`: o acesso sem supervisão está ligado neste PC e alcançável pelo servidor. Só o ID
+  // público do computador; a autorização de cada celular continua sendo feita no próprio PC.
+  const remote = isObject(src.remote) && typeof src.remote.deviceId === 'string' && SESSION_ID_PATTERN.test(src.remote.deviceId)
+    ? { deviceId: src.remote.deviceId } : null;
+  return { power, wakeRelay: src.wakeRelay === true, telemetry: src.telemetry === true, remote };
+}
+
+// Situação de um pedido para autorizar um celular (ver shared/remote-key.js).
+export const REMOTE_AUTH_STATUS = Object.freeze({
+  pending: 'pending', // enviado ao computador
+  showing: 'showing', // código na tela do computador
+  verifying: 'verifying', // celular enviou a chave; computador conferindo
+  approved: 'approved',
+  wrong_code: 'wrong_code',
+  cancelled: 'cancelled', // cancelado no computador ou no celular
+  busy: 'busy', // computador em sessão (ninguém autoriza controlando o PC à distância)
+  unavailable: 'unavailable', // acesso sem supervisão desligado no PC
+  expired: 'expired',
+  failed: 'failed',
+});
+export const REMOTE_AUTH_FINAL = new Set(['approved', 'wrong_code', 'cancelled', 'busy', 'unavailable', 'expired', 'failed']);
+const AGENT_REMOTE_STATUS = new Set(['showing', 'approved', 'wrong_code', 'cancelled', 'busy', 'unavailable', 'expired', 'failed']);
+
+// Servidor → agente: etapas do pedido de autorização.
+export function validateRemoteAuth(msg) {
+  if (!isObject(msg) || typeof msg.requestId !== 'string' || !UUID.test(msg.requestId)) return fail('invalid_message');
+  switch (msg.phase) {
+    case 'start':
+      return ok({ requestId: msg.requestId, phase: 'start', name: text(msg.name, 64) });
+    case 'complete':
+      if (typeof msg.publicKey !== 'string' || !SPKI_PATTERN.test(msg.publicKey)) return fail('invalid_message');
+      if (typeof msg.mac !== 'string' || !MAC_PATTERN.test(msg.mac)) return fail('invalid_message');
+      return ok({ requestId: msg.requestId, phase: 'complete', publicKey: msg.publicKey, mac: msg.mac });
+    case 'cancel':
+      return ok({ requestId: msg.requestId, phase: 'cancel' });
+    default:
+      return fail('invalid_message');
+  }
 }
 
 const num = (v, min, max) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : null);
@@ -79,6 +117,9 @@ export function validateAgentMessage(msg) {
       return ok({ type: msg.type, metrics: normalizeTelemetry(msg.metrics) });
     case 'agent:state':
       return AGENT_STATES.has(msg.state) ? ok({ type: msg.type, state: msg.state }) : fail('invalid_message');
+    case 'agent:remote-auth-update':
+      if (typeof msg.requestId !== 'string' || !UUID.test(msg.requestId) || !AGENT_REMOTE_STATUS.has(msg.status)) return fail('invalid_message');
+      return ok({ type: msg.type, requestId: msg.requestId, status: msg.status });
     case 'agent:command-update': {
       if (typeof msg.id !== 'string' || !UUID.test(msg.id)) return fail('invalid_message');
       if (msg.phase === 'received') return ok({ type: msg.type, id: msg.id, phase: 'received' });

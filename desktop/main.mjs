@@ -36,6 +36,7 @@ import {
 import { DevicePresence } from './presence.mjs';
 import { AgentStore, createMetricsCollector, ManagementAgent, osLabel } from './agent.mjs';
 import { computeProof, UnattendedStore } from './unattended.mjs';
+import { formatAuthCode, randomAuthCode } from '../shared/remote-key.js';
 import { loadSettings, saveSettings, signalingUrlFor, validateSettings } from './settings.mjs';
 import { createUpdater, RELEASES_URL, updateMode } from './updater.mjs';
 
@@ -718,6 +719,7 @@ async function activateUnattended() {
   });
   ensureTray();
   broadcastUnattended();
+  mgmt?.refreshCapabilities();
 }
 
 function stopPresences() {
@@ -726,6 +728,8 @@ function stopPresences() {
 }
 
 function deactivateUnattended() {
+  queueMicrotask(() => mgmt?.refreshCapabilities());
+  for (const id of [...remoteAuths.keys()]) finishRemoteAuth(id, 'unavailable');
   stopPresences();
   for (const wcId of unattendedSessions.keys()) endUnattendedSession(wcId, 'disabled', true);
   ensureTray(); // some se o computador também não estiver vinculado ao painel
@@ -949,9 +953,10 @@ function registerUnattendedIpc() {
   ipcMain.handle('ponte:unattended-verify', async (event, input) => {
     const s = sessionOf(event);
     if (!s || s.authenticated) return { ok: false, error: 'denied', retryAfter: 0 };
+    const byKey = typeof input?.signature === 'string';
     const result = await unattended.verify({
       challengeId: String(input?.challengeId ?? ''),
-      mac: String(input?.mac ?? ''),
+      ...(byKey ? { signature: input.signature.slice(0, 100) } : { mac: String(input?.mac ?? '') }),
       techId: String(input?.techId ?? '').slice(0, 64),
       techName: s.techName,
       binding: String(input?.binding ?? ''),
@@ -959,7 +964,11 @@ function registerUnattendedIpc() {
     if (result.ok) {
       s.authenticated = true;
       s.techId = String(input.techId);
-      notify('Acesso sem supervisão iniciado', `${s.techName || 'Alguém'} entrou neste computador com a senha de acesso.`);
+      // Celular autorizado: o nome que vale é o registrado aqui na autorização, não o enviado agora.
+      if (result.techName) s.techName = result.techName;
+      notify('Acesso sem supervisão iniciado', byKey
+        ? `${s.techName || 'Um celular autorizado'} entrou neste computador pelo Painel Ponte.`
+        : `${s.techName || 'Alguém'} entrou neste computador com a senha de acesso.`);
       broadcastUnattended();
     }
     return result;
@@ -996,6 +1005,9 @@ function registerUnattendedIpc() {
     }
     if (settings.mode === 'remote') return { ok: true, url: signalingUrl, via: 'internet' };
     return { ok: false, error: 'not_found' };
+  });
+  ipcMain.handle('ponte:remote-auth-cancel', (event, requestId) => {
+    if (fromApp(event)) finishRemoteAuth(String(requestId ?? ''), 'cancelled');
   });
   ipcMain.handle('ponte:unattended-proof', async (event, challenge, binding, password) => {
     if (!fromApp(event)) return null;
@@ -1062,7 +1074,69 @@ function createAgent(url) {
       ensureTray();
       broadcastAgent();
     },
+    // Acesso pelo celular só existe com o acesso sem supervisão ligado aqui.
+    remoteAccess: () => (unattended?.enabled ? { deviceId: unattended.deviceId } : null),
+    onRemoteAuth,
   });
+}
+
+/* ----- Autorizar um celular (Painel Ponte) -----
+ * O código aparece só nesta tela, numa janela do app. Quem está com o celular digita o código lá;
+ * o celular envia a chave pública com uma prova feita com o código (o servidor não o conhece).
+ * Nada disso é possível durante uma sessão: quem estiver vendo a tela à distância veria o código. */
+
+const remoteAuths = new Map(); // requestId -> { code, name, report, timer, watch }
+
+function showRemoteAuth(requestId, data) {
+  const win = showMainWindow();
+  const send = () => win.webContents.send('ponte:remote-auth', { requestId, ...data });
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
+  else send();
+}
+
+function finishRemoteAuth(requestId, status) {
+  const entry = remoteAuths.get(requestId);
+  if (!entry) return;
+  remoteAuths.delete(requestId);
+  clearTimeout(entry.timer);
+  clearInterval(entry.watch);
+  entry.report(status);
+  showRemoteAuth(requestId, { done: true, status, name: entry.name });
+}
+
+async function onRemoteAuth(msg, report) {
+  const { requestId } = msg;
+  if (msg.phase === 'start') {
+    if (!unattended?.enabled) return report('unavailable');
+    if (hasActiveSessions() || remoteAuths.size) return report('busy');
+    const code = randomAuthCode();
+    const entry = {
+      code,
+      name: msg.name || 'Celular',
+      report,
+      timer: setTimeout(() => finishRemoteAuth(requestId, 'expired'), 3 * 60_000),
+      // Se uma sessão começar com o código na tela, cancela na hora.
+      watch: setInterval(() => {
+        if (hasActiveSessions()) finishRemoteAuth(requestId, 'busy');
+      }, 500),
+    };
+    remoteAuths.set(requestId, entry);
+    unattended.log('key_requested', { techName: entry.name });
+    showRemoteAuth(requestId, { code: formatAuthCode(code), name: entry.name });
+    return report('showing');
+  }
+  const entry = remoteAuths.get(requestId);
+  if (msg.phase === 'cancel') return finishRemoteAuth(requestId, 'cancelled');
+  if (!entry) return report('expired');
+  if (hasActiveSessions()) return finishRemoteAuth(requestId, 'busy');
+  // Uma tentativa só: código errado encerra o pedido (sem chance de adivinhar).
+  const result = await unattended.authorizeKey({ code: entry.code, publicKey: msg.publicKey, mac: msg.mac, name: entry.name });
+  const status = result.ok ? 'approved' : (result.error === 'wrong_code' ? 'wrong_code' : 'failed');
+  finishRemoteAuth(requestId, status);
+  if (result.ok) {
+    notify('Celular autorizado', `${entry.name} pode acessar este computador pelo Painel Ponte. Revogue em Ajustes quando quiser.`);
+    broadcastUnattended();
+  }
 }
 
 function startAgent() {

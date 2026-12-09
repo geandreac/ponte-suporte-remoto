@@ -217,10 +217,16 @@ export function validateDataMessage(msg) {
         || typeof msg.deviceId !== 'string' || !SESSION_ID_PATTERN.test(msg.deviceId)) return fail('invalid_message');
       return ok({ type, id: msg.id, salt: msg.salt, N: msg.N, r: msg.r, p: msg.p, nonce: msg.nonce, deviceId: msg.deviceId });
     }
-    case 'auth-response':
-      if (!validId || typeof msg.mac !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(msg.mac)
-        || typeof msg.techId !== 'string' || !ID_PATTERN.test(msg.techId)) return fail('invalid_message');
-      return ok({ type, id: msg.id, mac: msg.mac, techId: msg.techId });
+    case 'auth-response': {
+      // Prova da senha (`mac`) ou, para celular autorizado, assinatura da chave (`signature`).
+      if (!validId || typeof msg.techId !== 'string' || !ID_PATTERN.test(msg.techId)) return fail('invalid_message');
+      const hasMac = typeof msg.mac === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(msg.mac);
+      const hasSig = typeof msg.signature === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(msg.signature);
+      if (hasMac === hasSig) return fail('invalid_message');
+      return ok(hasMac
+        ? { type, id: msg.id, mac: msg.mac, techId: msg.techId }
+        : { type, id: msg.id, signature: msg.signature, techId: msg.techId });
+    }
     case 'auth-result':
       if (!validId || typeof msg.ok !== 'boolean') return fail('invalid_message');
       return ok({

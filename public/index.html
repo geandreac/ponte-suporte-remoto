@@ -536,6 +536,23 @@
     </form>
   </dialog>
 
+  <!-- Autorizar um celular do Painel Ponte (o código só aparece aqui) -->
+  <dialog id="dlg-remote-auth" aria-labelledby="ra-title" aria-describedby="ra-desc">
+    <div class="dialog-body">
+      <span class="dialog-icon" aria-hidden="true"><svg class="icon"><use href="#i-lock"/></svg></span>
+      <h2 id="ra-title" class="dialog-title">Autorizar celular</h2>
+      <div id="ra-desc" class="dialog-text">
+        <p><strong id="ra-name"></strong> pediu, pelo Painel Ponte, para acessar este computador sem precisar de aprovação.</p>
+        <p>Se foi você, digite no celular o código:</p>
+      </div>
+      <p id="ra-code" class="auth-code" aria-live="polite"></p>
+      <p class="dialog-text secondary">Se não foi você, cancele. Depois de autorizado, o celular aparece em Ajustes › Acessar computador sem supervisão, onde pode ser revogado.</p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-ra-cancel" class="btn" autofocus>Cancelar</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Técnico pede mais permissões -->
   <dialog id="dlg-ask-perms" aria-labelledby="ask-title">
     <form method="dialog" class="dialog-body" id="form-ask-perms">

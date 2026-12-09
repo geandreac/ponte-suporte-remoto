@@ -43,11 +43,15 @@ test('Atraso de desligamento limitado', () => {
 });
 
 test('Capacidades do agente: só ações conhecidas, tudo desligado por padrão', () => {
-  assert.deepEqual(normalizeAgentCapabilities(undefined), { power: [], wakeRelay: false, telemetry: false });
+  assert.deepEqual(normalizeAgentCapabilities(undefined), { power: [], wakeRelay: false, telemetry: false, remote: null });
   assert.deepEqual(
     normalizeAgentCapabilities({ power: ['shutdown', 'rm -rf', 'wake', 'lock'], wakeRelay: 'yes', telemetry: true }),
-    { power: ['shutdown', 'lock'], wakeRelay: false, telemetry: true },
+    { power: ['shutdown', 'lock'], wakeRelay: false, telemetry: true, remote: null },
   );
+  // Acesso remoto: só o ID público de 9 dígitos, nada mais passa.
+  assert.deepEqual(normalizeAgentCapabilities({ remote: { deviceId: '123456789', key: 'x' } }).remote, { deviceId: '123456789' });
+  assert.equal(normalizeAgentCapabilities({ remote: { deviceId: '12345' } }).remote, null);
+  assert.equal(normalizeAgentCapabilities({ remote: true }).remote, null);
 });
 
 test('Telemetria: valores inválidos viram null (sensor indisponível), nunca inventados', () => {

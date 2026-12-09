@@ -348,6 +348,68 @@ test('Isolamento: um usuário não vê nem controla computadores de outro', asyn
   await sleep(50);
 });
 
+test('Autorizar celular: código só na tela do PC; servidor repassa e não consegue trocar a chave', async () => {
+  // Sem acesso sem supervisão no PC: indisponível.
+  let a = await agentAuth(pc);
+  assert.equal((await api('POST', `/api/devices/${pc.deviceId}/remote-auth`, { cookie: alice.cookie, body: {} })).data.error, 'remote_unavailable');
+  a.ws.close();
+  await sleep(50);
+
+  a = await agentAuth(pc, { capabilities: { ...CAPS, remote: { deviceId: '123456789' } } });
+  const aliceLive = await live(alice.cookie);
+  await aliceLive.next('snapshot');
+  const { data: dev } = await api('GET', `/api/devices/${pc.deviceId}`, { cookie: alice.cookie });
+  assert.deepEqual(dev.device.capabilities.remote, { deviceId: '123456789' });
+  // Outro usuário não pede nada para o PC da Alice.
+  assert.equal((await api('POST', `/api/devices/${pc.deviceId}/remote-auth`, { cookie: bob.cookie, body: {} })).status, 404);
+
+  const start = await api('POST', `/api/devices/${pc.deviceId}/remote-auth`, { cookie: alice.cookie, body: { name: 'iPhone <b>' } });
+  assert.equal(start.status, 200, JSON.stringify(start.data));
+  const { request } = start.data;
+  assert.equal(request.status, 'pending');
+  assert.equal(request.remoteDeviceId, '123456789');
+  const toAgent = await a.next('agent:remote-auth');
+  assert.equal(toAgent.phase, 'start');
+  assert.equal(toAgent.name, 'iPhone <b>', 'nome vai como texto (a interface nunca o interpreta como HTML)');
+  assert.equal('code' in toAgent, false, 'o servidor nunca conhece o código');
+
+  // Antes de o PC mostrar o código, não dá para concluir.
+  const spki = `${'A'.repeat(122)}==`;
+  const mac = `${'B'.repeat(43)}=`;
+  assert.equal((await api('POST', `/api/remote-auth/${request.id}/complete`, { cookie: alice.cookie, body: { publicKey: spki, mac } })).status, 409);
+  a.send({ type: 'agent:remote-auth-update', requestId: request.id, status: 'showing' });
+  assert.equal((await aliceLive.next((m) => m.type === 'remote-auth')).data.status, 'showing');
+  assert.equal((await api('GET', `/api/remote-auth/${request.id}`, { cookie: bob.cookie })).status, 404);
+  assert.equal((await api('POST', `/api/remote-auth/${request.id}/complete`, { cookie: alice.cookie, body: { publicKey: 'x', mac } })).status, 400);
+
+  const done = await api('POST', `/api/remote-auth/${request.id}/complete`, { cookie: alice.cookie, body: { publicKey: spki, mac } });
+  assert.equal(done.data.request.status, 'verifying');
+  const complete = await a.next((m) => m.type === 'agent:remote-auth' && m.phase === 'complete');
+  assert.deepEqual([complete.publicKey, complete.mac], [spki, mac]);
+  a.send({ type: 'agent:remote-auth-update', requestId: request.id, status: 'approved' });
+  assert.equal((await aliceLive.next((m) => m.type === 'remote-auth' && m.data.status === 'approved')).data.id, request.id);
+  // Final: não muda mais (um PC modificado não "desaprova" para confundir o celular).
+  a.send({ type: 'agent:remote-auth-update', requestId: request.id, status: 'cancelled' });
+  await sleep(50);
+  assert.equal((await api('GET', `/api/remote-auth/${request.id}`, { cookie: alice.cookie })).data.request.status, 'approved');
+  const { data: hist } = await api('GET', `/api/events?deviceId=${pc.deviceId}`, { cookie: alice.cookie });
+  assert.ok(hist.events.some((e) => e.type === 'remote_key_authorized'));
+
+  // Novo pedido cancela o anterior em aberto; cancelar avisa o PC.
+  const r1 = (await api('POST', `/api/devices/${pc.deviceId}/remote-auth`, { cookie: alice.cookie, body: {} })).data.request;
+  await a.next((m) => m.type === 'agent:remote-auth' && m.requestId === r1.id);
+  const r2 = (await api('POST', `/api/devices/${pc.deviceId}/remote-auth`, { cookie: alice.cookie, body: {} })).data.request;
+  assert.equal((await a.next((m) => m.type === 'agent:remote-auth' && m.requestId === r1.id)).phase, 'cancel');
+  assert.equal((await api('GET', `/api/remote-auth/${r1.id}`, { cookie: alice.cookie })).data.request.status, 'cancelled');
+  assert.equal((await api('DELETE', `/api/remote-auth/${r2.id}`, { cookie: alice.cookie })).data.request.status, 'cancelled');
+  assert.equal((await a.next((m) => m.type === 'agent:remote-auth' && m.requestId === r2.id && m.phase === 'cancel')).phase, 'cancel');
+  assert.ok(!JSON.stringify(audit).includes(spki), 'chave não vai para o log');
+
+  aliceLive.ws.close();
+  a.ws.close();
+  await sleep(50);
+});
+
 test('Histórico: registra vínculo, comandos e mudanças de estado', async () => {
   const { data } = await api('GET', '/api/events?limit=200', { cookie: alice.cookie });
   const types = new Set(data.events.map((e) => e.type));

@@ -8,6 +8,9 @@ import { computeProof, delaySeconds, LOCKOUT, UnattendedStore } from '../desktop
 import { deviceIdForPublicKey } from '../server/device-identity.js';
 import { registrationPayload } from '../shared/device-identity.js';
 import { checkPassword } from '../shared/password-policy.js';
+import {
+  authMac, generateKeyPair, randomAuthCode, signProof, AUTH_CODE_PATTERN,
+} from '../shared/remote-key.js';
 
 const PASSWORD = 'Casa-Rio#2026!azul';
 const KDF = { N: 2 ** 14, r: 8, p: 1 }; // mais leve só para os testes (produção: 2^17)
@@ -174,4 +177,116 @@ test('política de senha', () => {
   assert.equal(checkPassword('MinhaPonte#2026').ok, false, 'nome do app');
   assert.equal(checkPassword('somenteminusculas').ok, true, '16+ caracteres');
   assert.equal(checkPassword('minusculas12').ok, false, 'curta e só 2 tipos');
+});
+
+/* ----- Celular autorizado (chave ECDSA do Painel) ----- */
+
+async function authorizePhone(store, name = 'iPhone') {
+  const code = randomAuthCode();
+  const phone = await generateKeyPair();
+  const fields = { deviceId: store.deviceId, publicKey: phone.publicKey, name };
+  const r = await store.authorizeKey({ code, publicKey: phone.publicKey, mac: await authMac(code, fields), name });
+  return { phone, r, code };
+}
+
+async function keyAttempt(store, phone, { binding = BINDING, techId = phone.techId, tamper = false } = {}) {
+  const challenge = store.createChallenge();
+  const signature = await signProof(phone.privateKey, {
+    deviceId: challenge.deviceId, nonce: tamper ? 'outro' : challenge.nonce, techId, binding,
+  });
+  return store.verify({ challengeId: challenge.id, signature, techId, techName: 'Nome enviado agora', binding, ip: '203.0.113.9' });
+}
+
+test('celular: código mostrado no computador autoriza a chave; código errado ou chave trocada não', async () => {
+  const { store, cleanup } = setup();
+  try {
+    await store.enable({ password: PASSWORD, deviceName: 'PC de casa' });
+    assert.match(randomAuthCode(), AUTH_CODE_PATTERN);
+
+    const { phone, r } = await authorizePhone(store);
+    assert.equal(r.ok, true);
+    assert.equal(r.techId, phone.techId);
+    const listed = store.summary.devices.find((d) => d.id === phone.techId);
+    assert.equal(listed.kind, 'key');
+    assert.equal(listed.name, 'iPhone');
+    assert.equal('publicKey' in listed, false, 'o resumo não expõe chaves');
+
+    // Código errado.
+    const other = await generateKeyPair();
+    const fields = { deviceId: store.deviceId, publicKey: other.publicKey, name: 'X' };
+    const wrong = await store.authorizeKey({ code: 'ABCDE23456', publicKey: other.publicKey, mac: await authMac('ZZZZZ23456', fields), name: 'X' });
+    assert.equal(wrong.error, 'wrong_code');
+    // Servidor troca a chave depois da prova (o código não muda): a prova não confere.
+    const code = randomAuthCode();
+    const mac = await authMac(code, { deviceId: store.deviceId, publicKey: phone.publicKey, name: 'X' });
+    const swapped = await store.authorizeKey({ code, publicKey: other.publicKey, mac, name: 'X' });
+    assert.equal(swapped.error, 'wrong_code');
+    assert.equal((await store.authorizeKey({ code, publicKey: 'AAAA', mac, name: 'X' })).error, 'invalid_key');
+  } finally {
+    cleanup();
+  }
+});
+
+test('celular: assinatura válida entra; desafio, conexão ou chave diferentes não', async () => {
+  const { store, cleanup } = setup();
+  try {
+    await store.enable({ password: PASSWORD });
+    const { phone } = await authorizePhone(store, 'iPhone de Ana');
+
+    const ok = await keyAttempt(store, phone);
+    assert.equal(ok.ok, true);
+    assert.equal(ok.techName, 'iPhone de Ana', 'vale o nome registrado na autorização');
+
+    assert.equal((await keyAttempt(store, phone, { tamper: true })).error, 'bad_signature');
+    // Amarrada à conexão: outra impressão digital DTLS (interceptação) falha.
+    const challenge = store.createChallenge();
+    const signature = await signProof(phone.privateKey, { deviceId: challenge.deviceId, nonce: challenge.nonce, techId: phone.techId, binding: BINDING });
+    const mitm = await store.verify({ challengeId: challenge.id, signature, techId: phone.techId, binding: 'sha-256 CC|sha-256 DD' });
+    assert.equal(mitm.error, 'bad_signature');
+    // Desafio de uso único.
+    const reuse = await store.verify({ challengeId: challenge.id, signature, techId: phone.techId, binding: BINDING });
+    assert.equal(reuse.error, 'expired');
+
+    // Chave não autorizada.
+    const stranger = await generateKeyPair();
+    assert.equal((await keyAttempt(store, stranger)).error, 'device_not_allowed');
+    // O ID do celular não entra pela senha, nem com a senha certa.
+    assert.equal((await attempt(store, PASSWORD, phone.techId)).error, 'device_not_allowed');
+  } finally {
+    cleanup();
+  }
+});
+
+test('celular: revogar, trocar a senha e o bloqueio total impedem; o bloqueio temporário não', async () => {
+  const { store, clock, cleanup } = setup();
+  try {
+    await store.enable({ password: PASSWORD });
+    let { phone } = await authorizePhone(store);
+
+    // Senhas erradas de outra pessoa causam bloqueio temporário, mas o celular do dono entra.
+    for (let i = 0; i < LOCKOUT.consecutiveLimit; i++) {
+      await attempt(store, 'errada-123456789', `tec-${i}`);
+      clock.advance(70_000);
+    }
+    assert.ok(store.summary.lockedUntil > clock.now());
+    assert.equal((await keyAttempt(store, phone)).ok, true);
+
+    await store.revokeDevice(phone.techId);
+    assert.equal((await keyAttempt(store, phone)).error, 'device_not_allowed');
+
+    ({ phone } = await authorizePhone(store));
+    await store.changePassword('Outra-Senha#2026!verde');
+    assert.equal((await keyAttempt(store, phone)).error, 'device_not_allowed', 'trocar a senha remove todos os acessos');
+
+    ({ phone } = await authorizePhone(store));
+    await store.unlock();
+    for (let i = 0; i < LOCKOUT.dailyLimit; i++) {
+      await attempt(store, 'errada-123456789', `x-${i}`);
+      clock.advance(16 * 60_000);
+    }
+    assert.equal(store.summary.hardLocked, true);
+    assert.equal((await keyAttempt(store, phone)).error, 'locked');
+  } finally {
+    cleanup();
+  }
 });

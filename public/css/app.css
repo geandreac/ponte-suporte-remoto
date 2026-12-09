@@ -667,3 +667,6 @@ dialog.closing::backdrop { animation: fade-out var(--dur-fast) ease-in forwards;
   .segmented [role="tab"] { font-size: 0.75rem; }
   .dialog-actions .btn { flex: 1; }
 }
+
+/* Código para autorizar celular (Painel Ponte) */
+.auth-code { font-family: var(--font-mono); font-size: clamp(1.75rem, 5vw, 2.25rem); font-weight: 600; letter-spacing: 0.08em; text-align: center; margin: 12px 0; user-select: all; }
