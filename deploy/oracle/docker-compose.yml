@@ -12,6 +12,9 @@ services:
       STUN_URLS: stun:${PONTE_DOMAIN}:3478
       TURN_URLS: turn:${PONTE_DOMAIN}:3478?transport=udp,turn:${PONTE_DOMAIN}:3478?transport=tcp
       TURN_SECRET: ${TURN_SECRET}
+      DATABASE_FILE: /app/data/ponte.db
+    volumes:
+      - ponte_data:/app/data
     expose:
       - "8080"
 
@@ -42,5 +45,6 @@ services:
       - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
 
 volumes:
+  ponte_data:
   caddy_data:
   caddy_config:

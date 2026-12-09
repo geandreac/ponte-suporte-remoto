@@ -18,3 +18,15 @@ export function verifyRegistration({ deviceId, publicKey, signature, nonce }) {
     return false;
   }
 }
+
+// Mesma verificação, para qualquer mensagem assinada pelo computador (agente de gerenciamento).
+export function verifyDeviceSignature({ deviceId, publicKey, payload, signature }) {
+  try {
+    const key = createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' });
+    if (key.asymmetricKeyType !== 'ed25519') return false;
+    if (deviceIdForPublicKey(publicKey) !== deviceId) return false;
+    return verify(null, Buffer.from(payload), key, Buffer.from(signature, 'base64'));
+  } catch {
+    return false;
+  }
+}

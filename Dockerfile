@@ -8,6 +8,10 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY server ./server
 COPY shared ./shared
 COPY public ./public
+# Banco da plataforma (contas, computadores). Monte um volume aqui para não perder os dados.
+RUN mkdir -p /app/data && chown node:node /app/data
+ENV DATABASE_FILE=/app/data/ponte.db
+VOLUME ["/app/data"]
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

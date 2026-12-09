@@ -24,5 +24,13 @@ export function loadConfig(env = process.env) {
     maxSessionMs: int(env.MAX_SESSION_MINUTES, 240) * 60_000,
     maxFailedAttempts: int(env.MAX_FAILED_ATTEMPTS, 5),
     auditLogFile: env.AUDIT_LOG_FILE || '',
+    // Plataforma de gerenciamento (contas, computadores, painel). Vazio = desativada.
+    databaseFile: env.DATABASE_FILE ?? 'data/ponte.db',
+    platform: {
+      registration: ['open', 'first-user', 'closed'].includes(env.REGISTRATION) ? env.REGISTRATION : 'first-user',
+      sessionIdleMs: int(env.SESSION_IDLE_HOURS, 7 * 24) * 3_600_000,
+      sessionAbsoluteMs: int(env.SESSION_MAX_DAYS, 30) * 86_400_000,
+      eventRetentionDays: int(env.EVENT_RETENTION_DAYS, 90),
+    },
   };
 }

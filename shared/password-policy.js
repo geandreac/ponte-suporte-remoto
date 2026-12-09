@@ -22,7 +22,8 @@ function hasObviousSequence(lower) {
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
 
-export function checkPassword(password) {
+// `context`: 'device' (senha do acesso sem supervisão) ou 'account' (senha da conta no painel).
+export function checkPassword(password, { context = 'device' } = {}) {
   const problems = [];
   const pw = typeof password === 'string' ? password : '';
   const lower = pw.toLowerCase();
@@ -36,6 +37,10 @@ export function checkPassword(password) {
   if (/^\d+$/.test(pw)) problems.push('Não use só números.');
   if (/(.)\1{3,}/.test(pw)) problems.push('Evite repetir o mesmo caractere várias vezes seguidas.');
   if (hasObviousSequence(lower)) problems.push('Evite sequências óbvias como 123456, abcdef ou qwerty.');
-  if (COMMON.has(lower) || lower.includes('ponte')) problems.push('Essa senha é comum demais. Crie uma só para este computador.');
+  if (COMMON.has(lower) || lower.includes('ponte')) {
+    problems.push(context === 'account'
+      ? 'Essa senha é comum demais. Crie uma só para a sua conta.'
+      : 'Essa senha é comum demais. Crie uma só para este computador.');
+  }
   return { ok: problems.length === 0, problems };
 }

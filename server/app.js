@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { createAuditLog } from './audit-log.js';
 import { createIceProvider } from './ice.js';
 import { SessionStore } from './session-store.js';
-import { attachSignaling } from './signaling.js';
+import { attachSignaling, clientIp } from './signaling.js';
+import { createApi } from './api.js';
+import { createLive } from './live.js';
+import { createPlatform } from './platform.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MOUNTS = [
@@ -22,6 +25,8 @@ export const MIME = {
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
   '.ico': 'image/x-icon',
+  '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 export function securityHeaders({ tls, connectSrc = ["'self'"] }) {
@@ -66,15 +71,17 @@ export function resolveStaticPath(urlPath) {
   return null;
 }
 
-function createRequestHandler({ tls }) {
+function createRequestHandler({ tls, getApi }) {
   const baseHeaders = securityHeaders({ tls });
   return async (req, res) => {
     const reply = (status, body, headers = {}) => {
       res.writeHead(status, { ...baseHeaders, ...headers });
       res.end(body);
     };
-    if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+    const api = getApi();
+    if (api && pathname.startsWith('/api/')) return api.handle(req, res, baseHeaders);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
     if (pathname === '/healthz') return reply(200, 'ok', { 'Content-Type': 'text/plain' });
     const file = resolveStaticPath(pathname);
     const type = file && MIME[extname(file)];
@@ -88,9 +95,13 @@ function createRequestHandler({ tls }) {
   };
 }
 
-export function createApp(config, { now = Date.now, auditWrite } = {}) {
+// `db` (opcional): banco aberto por openDatabase(). Com ele, a plataforma de gerenciamento
+// (contas, computadores, comandos, painel) fica ativa. Sem ele (ex.: servidor embutido no app de
+// computador), o servidor faz só a sinalização, como antes.
+export function createApp(config, { now = Date.now, auditWrite, db = null } = {}) {
   const tls = Boolean(config.tlsCertFile && config.tlsKeyFile);
-  const handler = createRequestHandler({ tls });
+  let api = null;
+  const handler = createRequestHandler({ tls, getApi: () => api });
   const server = tls
     ? createHttpsServer({ cert: readFileSync(config.tlsCertFile), key: readFileSync(config.tlsKeyFile) }, handler)
     : createHttpServer(handler);
@@ -105,7 +116,20 @@ export function createApp(config, { now = Date.now, auditWrite } = {}) {
   });
   const audit = createAuditLog({ write: auditWrite, file: config.auditLogFile, now });
   const ice = createIceProvider({ ...config, now });
-  const signaling = attachSignaling({ server, store, ice, audit, config, now });
+  const platform = db ? createPlatform({ db, now, audit, options: config.platform }) : null;
+  let live = null;
+  if (platform) {
+    api = createApi({
+      platform, config, secure: tls || config.trustProxy, now, clientIp: (req) => clientIp(req, config.trustProxy),
+    });
+    live = createLive({ platform, api, config });
+  }
+  const signaling = attachSignaling({
+    server, store, ice, audit, config, now, platform, upgradeRoutes: live ? { '/live': live.upgrade } : {},
+  });
+  const sweeper = platform ? setInterval(() => platform.sweep(), 60 * 60_000) : null;
+  sweeper?.unref?.();
+  platform?.sweep();
 
   return {
     server,
@@ -113,11 +137,15 @@ export function createApp(config, { now = Date.now, auditWrite } = {}) {
     signaling,
     tls,
     ice,
+    platform,
     listen() {
       return new Promise((resolve) => server.listen(config.port, config.host, () => resolve(server.address())));
     },
     close() {
       signaling.close();
+      live?.close();
+      clearInterval(sweeper);
+      platform?.close();
       audit.close();
       return new Promise((resolve) => server.close(() => resolve()));
     },

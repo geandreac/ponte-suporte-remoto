@@ -6,3 +6,4 @@ e2e/output/
 dist/
 .env
 deploy/oracle/turnserver.conf
+data/

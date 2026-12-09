@@ -16,3 +16,16 @@ export function deviceIdFromDigest(digest) {
 export function registrationPayload(nonce, deviceId) {
   return `${DEVICE_SIGNATURE_PREFIX}|${nonce}|${deviceId}`;
 }
+
+// Agente de gerenciamento (computador vinculado a uma conta). Prefixos próprios: uma assinatura
+// feita para um fim nunca vale para outro (separação de domínio).
+export const AGENT_AUTH_PREFIX = 'ponte-agent-auth-v1';
+export const AGENT_PAIR_PREFIX = 'ponte-agent-pair-v1';
+
+export function agentAuthPayload(nonce, deviceId) {
+  return `${AGENT_AUTH_PREFIX}|${nonce}|${deviceId}`;
+}
+
+export function agentPairPayload(nonce, deviceId, code) {
+  return `${AGENT_PAIR_PREFIX}|${nonce}|${deviceId}|${code}`;
+}

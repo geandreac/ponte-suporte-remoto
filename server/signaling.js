@@ -9,6 +9,7 @@ import { END_REASONS } from './session-store.js';
 import { createRateLimiter } from './rate-limiter.js';
 import { randomToken } from './crypto-utils.js';
 import { verifyRegistration } from './device-identity.js';
+import { createAgentHub } from './agent-hub.js';
 
 const MAX_PAYLOAD = 64 * 1024;
 const HEARTBEAT_MS = 15_000;
@@ -47,7 +48,9 @@ export function isOriginAllowed(req, allowedOrigins) {
   }
 }
 
-export function attachSignaling({ server, store, ice, audit, config, now = Date.now }) {
+// `platform` (opcional): plataforma de gerenciamento; habilita o canal do agente (mensagens agent:*).
+// `upgradeRoutes` (opcional): outros caminhos WebSocket atendidos pelo mesmo servidor (ex.: /live).
+export function attachSignaling({ server, store, ice, audit, config, now = Date.now, platform = null, upgradeRoutes = {} }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
   const rooms = new Map(); // sessionId -> { host, tech, pending }
   const conns = new Set();
@@ -68,7 +71,10 @@ export function attachSignaling({ server, store, ice, audit, config, now = Date.
       socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
     };
-    if (pathname !== '/ws') return reject('404 Not Found');
+    if (pathname !== '/ws') {
+      const route = Object.hasOwn(upgradeRoutes, pathname) ? upgradeRoutes[pathname] : null;
+      return route ? route(req, socket, head, ip) : reject('404 Not Found');
+    }
     if (!isOriginAllowed(req, config.allowedOrigins)) {
       audit.log('ws_rejected_origin', { ip });
       return reject('403 Forbidden');
@@ -82,6 +88,7 @@ export function attachSignaling({ server, store, ice, audit, config, now = Date.
     if (conn?.ws.readyState === WebSocket.OPEN) conn.ws.send(JSON.stringify({ type, ...data }));
   };
   const sendError = (conn, code) => send(conn, 'error', { code });
+  const agentHub = platform ? createAgentHub({ platform, audit, send, now }) : null;
   const iceFor = (sessionId, role) => ({
     iceServers: ice.forParticipant(`${sessionId}-${role}`),
     iceTransportPolicy: config.iceTransportPolicy,
@@ -324,7 +331,7 @@ export function attachSignaling({ server, store, ice, audit, config, now = Date.
 
   wss.on('connection', (ws, req, ip) => {
     const conn = {
-      ws, ip, role: null, sessionId: null, requestId: null, alive: true, nonce: randomToken(24), deviceId: null,
+      ws, ip, role: null, sessionId: null, requestId: null, alive: true, nonce: randomToken(24), deviceId: null, agent: null,
       limiter: createRateLimiter({ capacity: 200, refillPerSecond: 50, now }),
     };
     conns.add(conn);
@@ -338,6 +345,9 @@ export function attachSignaling({ server, store, ice, audit, config, now = Date.
       } catch {
         return sendError(conn, 'invalid_message');
       }
+      if (agentHub && typeof parsed?.type === 'string' && parsed.type.startsWith('agent:')) return agentHub.handle(conn, parsed);
+      // Um agente autenticado só fala o protocolo do agente (e o sinal periódico).
+      if (conn.agent && parsed?.type !== 'keepalive') return sendError(conn, 'not_allowed');
       const result = validateClientMessage(parsed);
       if (!result.ok) return sendError(conn, result.error);
       handlers[result.value.type](conn, result.value);
@@ -345,6 +355,7 @@ export function attachSignaling({ server, store, ice, audit, config, now = Date.
 
     ws.on('close', () => {
       conns.delete(conn);
+      agentHub?.disconnected(conn);
       if (conn.deviceId && devices.get(conn.deviceId) === conn) devices.delete(conn.deviceId);
       const { role, sessionId } = conn;
       const room = sessionId ? rooms.get(sessionId) : null;
