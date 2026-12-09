@@ -21,6 +21,7 @@ const ERRORS = {
   device_unavailable: 'Computador não encontrado. Confira o ID e se ele está ligado, com o Ponte aberto e o acesso sem supervisão ativado.',
   device_not_found: 'Não encontramos esse computador na rede local e não há servidor da internet configurado (Ajustes › Servidor da organização).',
   invalid_device: 'ID do computador inválido.',
+  key_not_authorized: 'Este aparelho não está autorizado para esse computador. No Painel Ponte, abra Remoto › Autorizar este aparelho (com você em frente ao computador).',
 };
 
 export function errorMessage(code) {
@@ -46,7 +47,8 @@ export function endMessage(reason, role) {
     case 'auth_wrong_password': return host ? 'Alguém tentou entrar sem supervisão com uma senha incorreta. A tentativa foi bloqueada e registrada.' : 'Senha incorreta.';
     case 'auth_too_soon': return host ? 'Uma nova tentativa chegou cedo demais e foi recusada.' : 'Muitas tentativas seguidas: aguarde antes de tentar de novo.';
     case 'auth_locked': return host ? 'Acesso sem supervisão bloqueado por excesso de senhas incorretas.' : 'O acesso a este computador está bloqueado por excesso de tentativas. O dono precisa desbloquear (ou aguarde).';
-    case 'auth_device_not_allowed': return host ? 'Um dispositivo não autorizado tentou entrar e foi recusado.' : 'Este dispositivo não está autorizado. O dono do computador precisa permitir novos dispositivos.';
+    case 'auth_device_not_allowed': return host ? 'Um dispositivo não autorizado tentou entrar e foi recusado.' : 'Este dispositivo não está autorizado. O dono do computador precisa permitir novos dispositivos (ou a autorização deste aparelho foi revogada).';
+    case 'auth_bad_signature': return host ? 'Um aparelho tentou entrar com uma chave que não confere e foi recusado.' : 'A chave deste aparelho não foi aceita pelo computador. Remova a autorização no Painel e autorize de novo.';
     case 'auth_timeout': return 'A autenticação não foi concluída a tempo.';
     case 'auth_expired': case 'auth_error': case 'auth_failed': case 'auth_denied': case 'auth_not_enabled':
       return 'Não foi possível autenticar o acesso sem supervisão.';

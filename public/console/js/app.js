@@ -157,6 +157,10 @@ function onLive(msg) {
       }
       break;
     }
+    case 'remote-auth':
+      // Etapas da autorização de celular: quem estiver acompanhando (a folha aberta) escuta.
+      window.dispatchEvent(new CustomEvent('ponte:remote-auth', { detail: msg.data }));
+      break;
     case 'signed-out':
       signedOut('Sua sessão foi encerrada em outro dispositivo.');
       break;

@@ -197,6 +197,13 @@ ou faixa privada).
 **PWA**: o service worker guarda só a interface; nunca `/api` nem `/live`. Atualização só quando a
 pessoa aceita.
 
+**Acesso remoto pelo celular** (`shared/remote-key.js`, `public/js/remote-keys.js`): o celular usa a
+sessão sem supervisão já existente, provando a posse de uma chave ECDSA autorizada no próprio PC
+(código mostrado só na tela dele). Rotas: `POST /api/devices/:id/remote-auth`,
+`GET|DELETE /api/remote-auth/:id`, `POST /api/remote-auth/:id/complete`; mensagens do agente
+`agent:remote-auth` / `agent:remote-auth-update`. O servidor não guarda nada disso. Detalhes em
+[ACESSO-SEM-SUPERVISAO.md](ACESSO-SEM-SUPERVISAO.md#pelo-celular-painel-ponte).
+
 ## Próximos passos recomendados
 
 1. Usar as contas do painel para identificar técnicos (identidade verificada na aprovação), com

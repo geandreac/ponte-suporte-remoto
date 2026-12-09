@@ -38,6 +38,7 @@
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
       <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+      <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6.5 14h11"/></symbol>
       <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M6 3.5l12 7.2-5.3 1.4 3 6.1-2.4 1.2-3-6.1L6 17.2z"/></symbol>
       <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></symbol>
     </defs>
@@ -130,8 +131,8 @@
             </div>
 
             <div id="panel-unattended-connect" role="tabpanel" aria-labelledby="tab-mode-unattended" hidden>
-              <p class="secondary mode-intro">Entre num computador que você configurou para acesso sem supervisão, usando o ID e a senha definidos nele.</p>
-              <p id="ua-web-note" class="inline-alert" data-kind="info" hidden><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Disponível no app de computador.</span></p>
+              <p class="secondary mode-intro">Entre num computador que você configurou para acesso sem supervisão, usando o ID e a senha definidos nele (no navegador, com um aparelho autorizado pelo Painel Ponte).</p>
+              <p id="ua-web-note" class="inline-alert" data-kind="info" hidden><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>No navegador, só entram aparelhos autorizados no próprio computador pelo Painel Ponte (aba Remoto), sem senha. Com a senha, use o app de computador.</span></p>
               <form id="form-unattended" class="form" novalidate autocomplete="off">
                 <h2 class="section-title">Computador</h2>
                 <div class="group">
@@ -413,6 +414,7 @@
               <button id="btn-pause" type="button" class="btn" data-for="host"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span class="btn-text">Pausar</span></button>
               <button id="btn-share-again" type="button" class="btn" data-for="host" hidden><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>Compartilhar de novo</button>
               <button id="btn-control" type="button" class="btn" data-for="viewer" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#i-pointer"/></svg><span class="btn-text">Controlar</span></button>
+              <button id="btn-keyboard" type="button" class="btn" data-for="viewer" hidden><svg class="icon" aria-hidden="true"><use href="#i-keyboard"/></svg>Teclado</button>
               <button id="btn-record" type="button" class="btn" data-for="viewer"><svg class="icon" aria-hidden="true"><use href="#i-record"/></svg><span class="btn-text">Gravar</span></button>
               <button id="btn-fullscreen" type="button" class="btn" data-for="viewer"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg>Tela cheia</button>
               <button id="btn-end" type="button" class="btn btn-destructive"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Encerrar sessão</button>
@@ -434,6 +436,7 @@
             </div>
 
             <div class="session-grid">
+              <textarea id="soft-keys" class="soft-keys" aria-label="Digitar no computador remoto" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" rows="1"></textarea>
               <div class="stage" id="stage">
                 <video id="video" autoplay playsinline muted></video>
                 <div id="stage-overlay" class="stage-overlay"></div>

@@ -51,6 +51,10 @@ export const api = {
   updateDevice: (id, body) => request('PATCH', `/api/devices/${id}`, body),
   removeDevice: (id) => request('DELETE', `/api/devices/${id}`),
   command: (id, body) => request('POST', `/api/devices/${id}/commands`, body),
+  remoteAuthStart: (id, body) => request('POST', `/api/devices/${id}/remote-auth`, body),
+  remoteAuth: (rid) => request('GET', `/api/remote-auth/${rid}`),
+  remoteAuthComplete: (rid, body) => request('POST', `/api/remote-auth/${rid}/complete`, body),
+  remoteAuthCancel: (rid) => request('DELETE', `/api/remote-auth/${rid}`),
   events: ({ before, deviceId, limit = 40 } = {}) => {
     const q = new URLSearchParams({ limit: String(limit) });
     if (before) q.set('before', String(before));

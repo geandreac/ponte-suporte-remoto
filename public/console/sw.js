@@ -4,7 +4,7 @@
 //   enfileirados: offline, nada é executado depois sem a pessoa pedir de novo.
 // - Atualização controlada: a versão nova espera até a pessoa tocar em "Atualizar".
 
-const VERSION = 'ponte-console-v1';
+const VERSION = 'ponte-console-v2';
 const SHELL = [
   './',
   'index.html',
@@ -22,6 +22,8 @@ const SHELL = [
   '../shared/protocol.js',
   '../shared/permissions.js',
   '../shared/password-policy.js',
+  '../shared/remote-key.js',
+  '../js/remote-keys.js',
 ];
 
 self.addEventListener('install', (event) => {

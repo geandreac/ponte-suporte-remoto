@@ -11,7 +11,8 @@
 >   mudança de segurança enquanto houver sessão.
 > - O ID e a senha valem para conexões pela rede local (descoberta UDP + TLS com certificado fixado)
 >   e pelo servidor da internet; a prova de senha é a mesma nos dois caminhos.
-> - Na versão web (navegador) só existe o fluxo assistido.
+> - Na versão web (navegador) não há senha: só entram **aparelhos autorizados pelo Painel Ponte**
+>   (ver "Pelo celular" abaixo).
 
 ## Objetivo
 
@@ -53,6 +54,30 @@ assistido.
    proprietário (ex.: sem gravação).
 5. Melhoria futura: trocar o desafio-resposta por um PAKE (OPAQUE), que também protege contra
    ataque de dicionário por quem obtiver o arquivo protegido.
+
+## Pelo celular (Painel Ponte)
+
+Requer o acesso sem supervisão já ativado no computador e o computador vinculado ao Painel.
+
+1. **Autorizar o aparelho (uma vez, presencialmente).** No Painel, Remoto › "Autorizar este
+   aparelho". O servidor repassa o pedido ao computador, que mostra **na própria tela** um código
+   aleatório de 10 caracteres (cerca de 50 bits). O celular gera um par **ECDSA P-256** com a chave
+   privada **não exportável** (WebCrypto, guardada no IndexedDB) e envia a chave pública com
+   `HMAC(código, "ponte-remote-key-auth-v1|ID do computador|chave pública|nome")`.
+   - O servidor não conhece o código, então não consegue trocar a chave por outra.
+   - Uma tentativa por pedido (código errado encerra), validade de 3 minutos, e o pedido é
+     cancelado se qualquer sessão começar (quem vê a tela à distância veria o código).
+2. **Entrar.** Igual ao fluxo da senha, mas a resposta ao desafio é uma **assinatura** sobre
+   `ponte-unattended-key-v1|ID do computador|nonce|ID do aparelho|impressões digitais DTLS`.
+   O computador confere com a chave guardada no cofre; vale o nome registrado na autorização.
+3. **Revogar.** Em Ajustes › Acessar computador sem supervisão (o aparelho aparece como
+   "Celular (Painel Ponte)"). Revogar encerra a sessão na hora; trocar a senha ou desativar remove
+   todos os aparelhos.
+
+Bloqueios: o atraso progressivo e o bloqueio temporário por senhas erradas não se aplicam ao
+aparelho autorizado (assinatura não se adivinha, e assim um ataque de senha não tranca o dono);
+o bloqueio total (20 falhas em 24 h) vale também para ele. Um ID de aparelho autorizado nunca entra
+pela senha.
 
 ## Limitações de plataforma (serão informadas, não simuladas)
 

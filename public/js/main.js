@@ -4,9 +4,10 @@ import { clearHistory, loadHistory } from './history.js';
 import { endMessage, errorMessage, STATE_TEXT } from './messages.js';
 import { SessionRecorder } from './recorder.js';
 import { canCaptureScreen, HostController, ViewerController } from './session-controller.js';
-import { startRemoteInput } from './remote-input.js';
+import { startRemoteInput, startSoftKeyboard } from './remote-input.js';
 import { setupUnattendedSettings } from './unattended-ui.js';
 import { setupAgentSettings } from './agent-ui.js';
+import { getRemoteKey, keyAuthFor, remoteKeysSupported } from './remote-keys.js';
 import { SignalingClient } from './signaling-client.js';
 import {
   $, closeDialog, confirmDialog, countdown, currentView, el, formatSize, formatTime, icon, openDialog,
@@ -246,9 +247,24 @@ function renderUnattendedConnectForm() {
       chat: { checked: false },
     },
   });
+  // No navegador não há senha: só entram aparelhos autorizados no próprio computador (Painel
+  // Ponte), provando a posse da chave guardada aqui. O app de computador continua com a senha.
   const web = !desktop;
   $('ua-web-note').hidden = !web;
-  for (const input of $('form-unattended').querySelectorAll('input, button')) input.disabled = web;
+  $('ua-password').closest('label').hidden = web;
+  $('ua-password-hint').hidden = web;
+  $('ua-address').closest('details').hidden = web;
+}
+
+// Painel Ponte → "Acessar": /?acessar=<ID do computador>#prestar
+async function prepareKeyAccess() {
+  const id = new URLSearchParams(location.search).get('acessar') ?? '';
+  if (desktop || !SESSION_ID_PATTERN.test(id)) return;
+  $('tab-mode-unattended').click();
+  $('ua-device').value = formatSessionId(id);
+  const key = remoteKeysSupported() ? await getRemoteKey(id) : null;
+  if (key) $('ua-name').value = key.name;
+  $('btn-ua-connect').focus({ preventScroll: true });
 }
 
 function showUaError(text) {
@@ -258,7 +274,7 @@ function showUaError(text) {
 
 $('form-unattended').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!desktop) return;
+  if (!desktop) return connectWithKey();
   showUaError('');
   const deviceId = normalizeSessionId($('ua-device').value);
   const password = $('ua-password').value;
@@ -295,6 +311,30 @@ $('form-unattended').addEventListener('submit', async (e) => {
   useController(viewer);
   viewer.connectUnattended({ deviceId, password, name, requested });
 });
+
+async function connectWithKey() {
+  showUaError('');
+  const deviceId = normalizeSessionId($('ua-device').value);
+  const name = sanitizeName($('ua-name').value);
+  const requested = readPermissionChoices($('ua-perms'));
+  const checks = [
+    [$('ua-device'), $('err-ua-device'), SESSION_ID_PATTERN.test(deviceId) ? '' : 'Digite os 9 números do ID do computador.'],
+    [$('ua-name'), $('err-ua-name'), name ? '' : 'Digite seu nome: ele aparece no aviso do outro computador.'],
+  ];
+  let firstInvalid = null;
+  for (const [input, err, msg] of checks) {
+    setFieldError(input, err, msg);
+    if (msg && !firstInvalid) firstInvalid = input;
+  }
+  if (firstInvalid) return firstInvalid.focus();
+  if (!Object.values(requested).some(Boolean)) return showUaError(errorMessage('no_permissions_requested'));
+  const key = remoteKeysSupported() ? await getRemoteKey(deviceId) : null;
+  if (!key) return showUaError(errorMessage('key_not_authorized'));
+  setBusy($('btn-ua-connect'), true, 'Conectando…');
+  const viewer = new ViewerController({ signaling: createSignaling(wsUrl) });
+  useController(viewer);
+  viewer.connectUnattended({ deviceId, keyAuth: keyAuthFor(key), name, requested });
+}
 
 /* ================= Histórico ================= */
 
@@ -1117,10 +1157,14 @@ function controlBannerText(c) {
 }
 
 let remoteInput = null;
+let softKeyboard = null;
 
 function stopControlling() {
   remoteInput?.stop();
   remoteInput = null;
+  softKeyboard?.stop();
+  softKeyboard = null;
+  $('btn-keyboard').hidden = true;
   const btn = $('btn-control');
   btn.setAttribute('aria-pressed', 'false');
   setButtonText(btn, 'Controlar');
@@ -1144,12 +1188,20 @@ $('btn-control').addEventListener('click', () => {
     stopControlling();
   } else if (c?.canControl) {
     remoteInput = startRemoteInput({ stage: $('stage'), video: $('video'), send: (msg) => c.sendInput(msg) });
+    softKeyboard = startSoftKeyboard({ field: $('soft-keys'), send: (msg) => c.sendInput(msg) });
+    $('btn-keyboard').hidden = false;
     $('btn-control').setAttribute('aria-pressed', 'true');
     setButtonText($('btn-control'), 'Parar de controlar');
-    toast('Mouse e teclado agora agem no outro computador enquanto a tela estiver em foco.');
+    const touchScreen = matchMedia('(pointer: coarse)').matches;
+    toast(touchScreen
+      ? 'Toque para clicar, arraste para mover, segure para o clique direito e use dois dedos para rolar. "Teclado" abre o teclado.'
+      : 'Mouse e teclado agora agem no outro computador enquanto a tela estiver em foco.');
   }
   updateBanner();
 });
+
+// Abre o teclado do celular (o texto vai para o computador remoto, tecla a tecla).
+$('btn-keyboard').addEventListener('click', () => softKeyboard?.open());
 
 /* ---------- Atualizações (app de computador) ---------- */
 
@@ -1219,5 +1271,6 @@ async function onUpdateAction() {
 renderCaptureSupport();
 renderTechPermissions();
 renderUnattendedConnectForm();
+prepareKeyAccess();
 setupDesktop();
 route();

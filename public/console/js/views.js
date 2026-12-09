@@ -3,9 +3,11 @@
 
 import { checkPassword } from '/shared/password-policy.js';
 import { ACTION_INFO, normalizeBroadcast, normalizeMac } from '/shared/power.js';
+import { AUTH_CODE_PATTERN, authMac, generateKeyPair, normalizeAuthCode } from '/shared/remote-key.js';
+import { deleteRemoteKey, listRemoteKeys, remoteKeysSupported, saveRemoteKey } from '/js/remote-keys.js';
 import { api, newKey } from './api.js';
 import {
-  ACTION, API_ERROR, COMMAND_ERROR, dateTime, day, eventText, formatId, greeting, relative, time,
+  ACTION, API_ERROR, COMMAND_ERROR, dateTime, day, eventText, formatId, greeting, relative, REMOTE_AUTH, time,
 } from './format.js';
 import {
   $, button, commandProgress, confirmDialog, deviceHeader, emptyState, errorState, field, h, icon, metrics,
@@ -76,7 +78,7 @@ function actionGrid(ctx, device, { compact = false } = {}) {
     });
     grid.append(btn);
   }
-  if (device.agentConnected) {
+  if (device.agentConnected && device.capabilities.remote) {
     grid.append(h('a', { class: 'action', href: '#/remoto' }, [icon('i-remote'), h('span', { text: 'Acessar' })]));
   }
   return grid;
@@ -232,6 +234,16 @@ export async function pairSheet(ctx) {
 export function device(ctx, id) {
   const top = h('div');
   const info = h('div');
+  const remoteBox = h('div', { class: 'card' });
+  let keys = new Map();
+  const renderRemote = () => {
+    const d = ctx.store.devices.get(id);
+    if (d) remoteBox.replaceChildren(remoteAccess(ctx, d, keys, renderRemote));
+  };
+  loadKeys().then((k) => {
+    keys = k;
+    renderRemote();
+  });
   const history = h('ul', { class: 'list', 'aria-label': 'Histórico deste computador' });
   const title = h('h1', { id: 'device-title', text: 'Computador' });
   const root = h('section', { class: 'screen', 'aria-labelledby': 'device-title' }, [
@@ -256,6 +268,7 @@ export function device(ctx, id) {
     if (cmd) card.append(commandProgress(cmd));
     top.firstChild ? top.firstChild.replaceWith(card) : top.append(card);
     info.replaceChildren(infoList(d));
+    renderRemote();
     if (!built) {
       built = true;
       top.append(
@@ -263,6 +276,7 @@ export function device(ctx, id) {
           h('div', {}, [h('div', { class: 'section-head' }, [h('h2', { text: 'Informações' })]), info]),
           h('div', {}, [h('div', { class: 'section-head' }, [h('h2', { text: 'Ligar à distância (Wake-on-LAN)' })]), wolForm(ctx, d)]),
         ]),
+        h('div', { class: 'section' }, [h('div', { class: 'section-head' }, [h('h2', { text: 'Acesso remoto por este aparelho' })]), remoteBox]),
         h('div', { class: 'section' }, [h('div', { class: 'section-head' }, [h('h2', { text: 'Nome' })]), renameForm(ctx, d)]),
         h('div', { class: 'section' }, [h('div', { class: 'section-head' }, [h('h2', { text: 'Atividade recente' }), h('a', { href: '#/historico', class: 'caption', text: 'Ver tudo' })]), history]),
         h('div', { class: 'section' }, [button('Remover do painel', { variant: 'btn-danger btn-block', iconName: 'i-trash', onClick: () => removeDevice(ctx, d) })]),
@@ -386,24 +400,252 @@ async function removeDevice(ctx, d) {
 
 /* ================= Acesso remoto ================= */
 
+async function loadKeys() {
+  if (!remoteKeysSupported()) return new Map();
+  return new Map((await listRemoteKeys()).map((k) => [k.remoteDeviceId, k]));
+}
+
+const accessUrl = (remoteDeviceId) => `/?acessar=${remoteDeviceId}#prestar`;
+
+// Bloco de acesso remoto de um computador: o que dá para fazer a partir deste aparelho.
+function remoteAccess(ctx, d, keys, refresh) {
+  const remote = d.capabilities.remote;
+  const key = remote ? keys.get(remote.deviceId) : null;
+  const line = (text) => h('p', { class: 'muted', text });
+  if (!remoteKeysSupported()) return line('Este navegador não guarda chaves com segurança (IndexedDB/WebCrypto indisponível). Use um navegador atualizado.');
+  if (!remote) {
+    return h('div', {}, [
+      line(d.agentConnected
+        ? 'Para acessar este computador daqui, ative "Acessar computador sem supervisão" nos Ajustes do Ponte nele.'
+        : 'Computador offline. O acesso remoto depende do Ponte aberto nele, com "Acessar computador sem supervisão" ativado.'),
+    ]);
+  }
+  if (key) {
+    const forget = button('Remover deste aparelho', {
+      variant: 'btn-ghost btn-sm',
+      onClick: async () => {
+        const ok = await confirmDialog({
+          title: 'Remover a autorização deste aparelho?',
+          text: `A chave guardada neste navegador para ${d.name} será apagada. Para revogar também no computador, use Ajustes › Acessar computador sem supervisão nele.`,
+          confirmLabel: 'Remover', destructive: true,
+        });
+        if (!ok) return;
+        await deleteRemoteKey(remote.deviceId);
+        keys.delete(remote.deviceId);
+        toast('Autorização removida deste aparelho.', 'success');
+        refresh();
+      },
+    });
+    return h('div', {}, [
+      h('p', { class: 'muted', text: `Autorizado como "${key.name}" em ${dateTime(key.createdAt)}.` }),
+      h('div', { class: 'sheet-actions' }, [
+        forget,
+        h('a', { class: 'btn btn-primary', href: accessUrl(remote.deviceId), 'data-remote-access': d.id }, [icon('i-remote'), h('span', { text: 'Acessar' })]),
+      ]),
+    ]);
+  }
+  return h('div', {}, [
+    line('Autorize este aparelho uma vez, com você no computador: ele mostra um código que você digita aqui.'),
+    h('div', { class: 'sheet-actions' }, [
+      button('Autorizar este aparelho', {
+        variant: 'btn-primary', iconName: 'i-shield',
+        disabled: !d.agentConnected || !ctx.store.connected,
+        onClick: async () => {
+          const saved = await authorizeSheet(ctx, d);
+          if (saved) {
+            keys.set(saved.remoteDeviceId, saved);
+            refresh();
+          }
+        },
+      }),
+    ]),
+    d.agentConnected ? null : line('Computador offline agora.'),
+  ]);
+}
+
+function defaultPhoneName(ctx) {
+  const ua = navigator.userAgent;
+  const kind = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : 'Navegador';
+  const first = (ctx.store.user?.name ?? '').split(' ')[0];
+  return first ? `${kind} de ${first}` : kind;
+}
+
+// Autorizar este aparelho: pede ao computador, espera o código aparecer na tela dele, gera a
+// chave aqui (não exportável) e envia a chave pública com a prova feita com o código.
+export async function authorizeSheet(ctx, d) {
+  let request = null;
+  let saved = null;
+  let poll = null;
+  let onStatus = () => {};
+  const listener = (e) => {
+    if (request && e.detail.id === request.id) onStatus(e.detail);
+  };
+  window.addEventListener('ponte:remote-auth', listener);
+
+  const result = openSheet((close) => {
+    const body = h('div');
+    const statusLine = h('p', { class: 'muted', role: 'status', 'aria-live': 'polite' });
+    const finalStates = new Set(['approved', 'wrong_code', 'cancelled', 'busy', 'unavailable', 'expired', 'failed']);
+    let stage = 'intro';
+    let pair = null; // chave gerada só quando o código é digitado
+
+    const actions = (...btns) => h('div', { class: 'sheet-actions' }, btns);
+    const cancelBtn = () => button('Cancelar', { variant: 'btn-ghost', onClick: () => close(undefined) });
+
+    function intro() {
+      stage = 'intro';
+      statusLine.textContent = '';
+      const nameField = field({ id: 'ra-name', label: 'Nome deste aparelho (aparece no computador)', value: defaultPhoneName(ctx), autocomplete: 'off' });
+      const go = button('Pedir autorização', { variant: 'btn-primary', type: 'submit' });
+      const form = h('form', { novalidate: true }, [
+        h('p', { class: 'muted', text: `Faça isto com você em frente a ${d.name}. Ele vai mostrar um código na tela; você digita aqui. Depois disso, este aparelho entra sem ninguém aprovar, até você revogar no computador.` }),
+        nameField,
+        actions(cancelBtn(), go),
+      ]);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = $('ra-name').value.trim();
+        if (!name) return showFieldError('ra-name', 'Dê um nome para reconhecer este aparelho no computador.');
+        setBusy(go, true, 'Enviando…');
+        try {
+          ({ request } = await api.remoteAuthStart(d.id, { name }));
+          waiting();
+          startPolling();
+        } catch (err) {
+          setBusy(go, false);
+          showFieldError('ra-name', apiMessage(err));
+        }
+      });
+      body.replaceChildren(form);
+    }
+
+    function waiting() {
+      stage = 'waiting';
+      statusLine.textContent = REMOTE_AUTH.pending;
+      body.replaceChildren(h('div', { class: 'progress-wait' }, [h('span', { class: 'spinner', 'aria-hidden': 'true' })]), actions(cancelBtn()));
+    }
+
+    function codeForm() {
+      stage = 'code';
+      statusLine.textContent = REMOTE_AUTH.showing;
+      const codeField = field({ id: 'ra-code', label: 'Código mostrado no computador', placeholder: 'ABCDE-FGHJK', autocomplete: 'one-time-code', hint: '10 letras e números. Só funciona uma vez.' });
+      const input = codeField.querySelector('input');
+      input.setAttribute('autocapitalize', 'characters');
+      input.setAttribute('spellcheck', 'false');
+      input.maxLength = 13;
+      const go = button('Autorizar', { variant: 'btn-primary', type: 'submit' });
+      const form = h('form', { novalidate: true }, [codeField, actions(cancelBtn(), go)]);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const code = normalizeAuthCode($('ra-code').value);
+        if (!AUTH_CODE_PATTERN.test(code)) return showFieldError('ra-code', 'Confira o código: são 10 caracteres, sem 0, O, 1, I ou L.');
+        showFieldError('ra-code', '');
+        setBusy(go, true, 'Conferindo…');
+        try {
+          pair ??= await generateKeyPair();
+          const mac = await authMac(code, { deviceId: request.remoteDeviceId, publicKey: pair.publicKey, name: request.name });
+          const { request: next } = await api.remoteAuthComplete(request.id, { publicKey: pair.publicKey, mac });
+          update(next);
+        } catch (err) {
+          setBusy(go, false);
+          showFieldError('ra-code', apiMessage(err));
+        }
+      });
+      body.replaceChildren(form);
+      input.focus();
+    }
+
+    async function approved() {
+      stage = 'done';
+      saved = {
+        remoteDeviceId: request.remoteDeviceId, panelDeviceId: d.id, techId: pair.techId, publicKey: pair.publicKey,
+        privateKey: pair.privateKey, name: request.name, deviceName: d.name, createdAt: Date.now(),
+      };
+      try {
+        await saveRemoteKey(saved);
+      } catch {
+        saved = null;
+        statusLine.textContent = 'O computador autorizou, mas este navegador não conseguiu guardar a chave (navegação privada?). Revogue no computador e tente em uma janela normal.';
+        body.replaceChildren(actions(button('Fechar', { onClick: () => close(undefined) })));
+        return;
+      }
+      statusLine.textContent = REMOTE_AUTH.approved;
+      body.replaceChildren(
+        h('p', { class: 'muted', text: 'Pronto. Ao acessar, o computador mostra o aviso de acesso e você pode encerrar quando quiser. Para revogar: Ajustes › Acessar computador sem supervisão, no computador.' }),
+        actions(
+          button('Fechar', { variant: 'btn-ghost', onClick: () => close(saved) }),
+          h('a', { class: 'btn btn-primary', href: accessUrl(request.remoteDeviceId) }, [icon('i-remote'), h('span', { text: 'Acessar agora' })]),
+        ),
+      );
+    }
+
+    function failed(status) {
+      stage = 'failed';
+      statusLine.textContent = REMOTE_AUTH[status] ?? REMOTE_AUTH.failed;
+      body.replaceChildren(actions(cancelBtn(), button('Tentar de novo', { variant: 'btn-primary', onClick: () => { request = null; pair = null; intro(); } })));
+    }
+
+    function update(next) {
+      if (!request || next.id !== request.id || stage === 'done' || stage === 'failed') return;
+      request = { ...request, ...next };
+      if (next.status === 'showing' && stage === 'waiting') return codeForm();
+      if (next.status === 'verifying') statusLine.textContent = REMOTE_AUTH.verifying;
+      if (next.status === 'approved' && pair) return approved();
+      if (finalStates.has(next.status) && next.status !== 'approved') failed(next.status);
+    }
+    onStatus = update;
+
+    // Se o canal ao vivo cair, consulta de tempos em tempos.
+    function startPolling() {
+      clearInterval(poll);
+      poll = setInterval(async () => {
+        if (!request || stage === 'done' || stage === 'failed') return clearInterval(poll);
+        try {
+          update((await api.remoteAuth(request.id)).request);
+        } catch {
+          // tenta de novo no próximo ciclo
+        }
+      }, 3000);
+    }
+
+    intro();
+    return [h('h2', { id: 'sheet-title', text: `Autorizar este aparelho em ${d.name}` }), statusLine, body];
+  });
+
+  await result;
+  clearInterval(poll);
+  window.removeEventListener('ponte:remote-auth', listener);
+  // Fechou no meio do caminho: avisa o computador para tirar o código da tela.
+  if (request && !saved) api.remoteAuthCancel(request.id).catch(() => {});
+  if (saved) toast('Aparelho autorizado.', 'success');
+  return saved;
+}
+
 export function remote(ctx) {
   const list = h('div');
+  let keys = new Map();
   const root = h('section', { class: 'screen', 'aria-labelledby': 'remote-title' }, [
     h('header', { class: 'page-head' }, [h('div', {}, [h('h1', { id: 'remote-title', text: 'Acesso remoto' }), h('p', { class: 'page-sub', text: 'Tela, teclado e mouse, cifrados de ponta a ponta.' })])]),
-    h('div', { class: 'card' }, [
-      h('div', { class: 'device-head' }, [h('span', { class: 'device-icon', dataset: { state: 'online' } }, icon('i-remote')), h('span', { class: 'device-title' }, [h('strong', { text: 'Sessão com convite' }), h('span', { class: 'device-meta', text: 'Alguém no computador gera um convite e aprova o acesso. Funciona pelo navegador, inclusive no celular.' })])]),
+    h('div', { class: 'section' }, [h('div', { class: 'section-head' }, [h('h2', { text: 'Seus computadores' })]), list]),
+    h('div', { class: 'section card' }, [
+      h('div', { class: 'device-head' }, [h('span', { class: 'device-icon', dataset: { state: 'online' } }, icon('i-remote')), h('span', { class: 'device-title' }, [h('strong', { text: 'Sessão com convite' }), h('span', { class: 'device-meta', text: 'Para ajudar alguém: a pessoa gera um convite no computador dela e aprova o acesso.' })])]),
       h('div', { class: 'actions' }, [h('a', { class: 'action', href: '/#prestar' }, [icon('i-remote'), h('span', { text: 'Conectar com convite' })])]),
     ]),
-    h('div', { class: 'section' }, [h('div', { class: 'section-head' }, [h('h2', { text: 'Seus computadores' })]), list]),
-    h('div', { class: 'banner section' }, [icon('i-info'), h('span', { text: 'Entrar sem alguém aprovar (acesso sem supervisão) hoje funciona a partir do app Ponte no computador (Prestar suporte › Sem supervisão), com a senha definida no PC de destino. O acesso sem supervisão pelo celular está em desenvolvimento: ele exigirá autorizar este navegador no próprio computador, para o servidor nunca conseguir entrar sozinho.' })]),
+    h('div', { class: 'banner section' }, [icon('i-info'), h('span', { text: 'Como é protegido: cada aparelho é autorizado no próprio computador, com um código que só aparece na tela dele. A chave fica neste navegador e não pode ser copiada; o servidor só aproxima os dois e não consegue entrar sozinho. O computador sempre mostra o aviso de acesso, e você revoga quando quiser.' })]),
   ]);
   function render() {
+    if (!ctx.store.loaded) return list.replaceChildren(skeleton('skeleton-card'));
     const all = ctx.store.deviceList();
-    list.replaceChildren(...(all.length ? [h('ul', { class: 'list' }, all.map((d) => h('li', {}, h('a', { class: 'row', href: `#/dispositivo/${d.id}` }, [
-      h('span', { class: 'row-text' }, [h('span', { class: 'row-title', text: d.name }), h('span', { class: 'row-sub', text: d.agentConnected ? 'Online — pronto para receber convite' : 'Offline' })]),
-      statusBadge(d.state), icon('i-chevron', 'icon chev'),
-    ]))))] : [h('p', { class: 'muted', text: 'Nenhum computador vinculado.' })]));
+    if (!all.length) return list.replaceChildren(h('p', { class: 'muted', text: 'Nenhum computador vinculado.' }));
+    list.replaceChildren(...all.map((d) => h('article', { class: 'card', 'aria-label': d.name }, [
+      h('a', { class: 'card-link', href: `#/dispositivo/${d.id}`, 'aria-label': `Abrir ${d.name}` }, deviceHeader(d, { link: true })),
+      remoteAccess(ctx, d, keys, render),
+    ])));
   }
+  loadKeys().then((k) => {
+    keys = k;
+    render();
+  });
   ctx.onChange(render);
   render();
   return root;

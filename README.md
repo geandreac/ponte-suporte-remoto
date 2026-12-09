@@ -143,6 +143,10 @@ Em desenvolvimento; a situação de cada parte está no [ROADMAP.md](ROADMAP.md)
 3. No computador, **Ajustes › Painel Ponte**, digite o código. Depois, ainda no computador, ligue
    só as ações que quiser permitir (todas começam desligadas).
 4. No celular, instale o painel pela opção "Adicionar à tela de início" do navegador.
+5. Para **acessar a tela do computador pelo celular**: ative "Acessar computador sem supervisão" no
+   computador; no Painel, abra **Remoto › Autorizar este aparelho** com você em frente ao PC e
+   digite o código que aparece na tela dele. Depois, é só tocar em **Acessar**. Tocar clica,
+   arrastar arrasta, segurar faz o clique direito, dois dedos rolam e "Teclado" abre o teclado.
 
 Os dados ficam em `data/ponte.db` (SQLite). Em produção, o servidor precisa de disco persistente.
 
@@ -152,7 +156,7 @@ Os dados ficam em `data/ponte.db` (SQLite). Em produção, o servidor precisa de
 npm test
 ```
 
-130 testes unitários e de integração (servidor real + WebSocket): permissões, consentimento,
+139 testes unitários e de integração (servidor real + WebSocket): permissões, consentimento,
 expiração, bloqueio por tentativas, retomada, encerramento, protocolo, log sem segredos, TURN,
 arquivos e ajustes do app.
 
@@ -179,6 +183,14 @@ npm run test:console
 vinculado (comandos de energia simulados no sistema): cadastro, vínculo, comandos com confirmação,
 Wake-on-LAN, telemetria, histórico, sessões, teclado e queda de conexão.
 
+```bash
+xvfb-run -a -s "-screen 0 1280x800x24" npm run test:remote
+```
+
+6 etapas do **acesso pelo celular** com tudo real (servidor, app Electron e Chromium em tela de
+iPhone): autorizar com o código mostrado no PC (código errado recusado), entrar sem senha, controle
+pelo toque movendo o mouse real e revogação encerrando a sessão.
+
 ## Estrutura
 
 ```
@@ -197,7 +209,8 @@ build/    ícone e recursos do instalador     .github/workflows/  CI e geração
 
 ## Limitações
 
-- **Acesso sem supervisão** só no app de computador; no Windows exige o computador desbloqueado
+- **Acesso sem supervisão** com senha só no app de computador (no navegador, só aparelhos autorizados
+  pelo Painel); o computador atendido precisa do app; no Windows exige o computador desbloqueado
   e não há segundo fator por app autenticador (a camada extra é a lista de dispositivos autorizados).
   **Controle remoto** só no app de computador, com a tela
   inteira compartilhada; não funciona no Wayland nem na versão web (aparece como indisponível).

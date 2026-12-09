@@ -61,6 +61,24 @@ export const API_ERROR = {
   too_many_codes: 'Há códigos demais ativos. Aguarde alguns minutos.',
   not_found: 'Não encontrado (talvez já tenha sido removido).',
   confirmation_required: 'Confirme a ação para continuar.',
+  device_offline: 'O computador está offline.',
+  remote_unavailable: 'Ative "Acessar computador sem supervisão" nos Ajustes do Ponte nesse computador.',
+  request_closed: 'O pedido já foi encerrado. Comece de novo.',
+  request_not_ready: 'Aguarde o código aparecer na tela do computador.',
+};
+
+// Situação do pedido para autorizar este celular (mensagens para quem está com o celular).
+export const REMOTE_AUTH = {
+  pending: 'Pedido enviado. Aguarde o código aparecer na tela do computador…',
+  showing: 'Digite o código que apareceu na tela do computador.',
+  verifying: 'Conferindo no computador…',
+  approved: 'Este aparelho está autorizado.',
+  wrong_code: 'Código incorreto. Por segurança, o pedido foi cancelado: comece de novo.',
+  cancelled: 'O pedido foi cancelado.',
+  busy: 'O computador está em uma sessão agora. Termine a sessão e tente de novo.',
+  unavailable: 'O acesso sem supervisão está desligado nesse computador.',
+  expired: 'O pedido expirou. Comece de novo.',
+  failed: 'Não foi possível autorizar. Tente de novo.',
 };
 
 export const EVENT = {
@@ -74,6 +92,8 @@ export const EVENT = {
   device_unpaired_locally: ['Computador desvinculado no próprio PC', 'i-trash', 'warning'],
   device_updated: ['Configuração do computador alterada', 'i-edit'],
   device_online: ['Ficou online', 'i-check', 'success'],
+  remote_key_authorized: ['Celular autorizado para acesso remoto', 'i-shield', 'success'],
+  remote_key_rejected: ['Código errado ao autorizar celular', 'i-alert', 'warning'],
   device_offline: ['Ficou offline', 'i-offline'],
   device_sleeping: ['Entrou em suspensão', 'i-moon'],
   command_confirmed: ['Comando confirmado', 'i-check', 'success'],

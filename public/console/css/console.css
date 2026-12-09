@@ -327,6 +327,11 @@ dialog.sheet[open] { animation: modal-in var(--d-modal) var(--ease); }
 .desktop-only { display: none; }
 
 /* ---------- Telas largas ---------- */
+/* Espera (autorização de aparelho) */
+.progress-wait { display: grid; place-items: center; padding: var(--s-5) 0; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin 900ms linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
 @media (min-width: 900px) {
   .tabbar { display: none; }
   .sidebar {

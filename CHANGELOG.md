@@ -8,6 +8,11 @@
 - App de computador: **Ajustes › Painel Ponte** para vincular e liberar cada ação (tudo desligado
   por padrão), telemetria e relay de Wake-on-LAN opcionais.
 - Servidor: banco SQLite com migrações, API com proteção CSRF e limites de taxa.
+- **Acesso remoto pelo celular**, sem convite e sem senha no navegador: o aparelho é autorizado uma
+  vez no próprio computador (código de 10 caracteres mostrado só na tela dele) e guarda uma chave
+  que não pode ser copiada. Revogável em Ajustes; o aviso de acesso e de controle continua visível.
+- Controle pelo toque (tocar, arrastar, segurar para clique direito, dois dedos para rolar) e botão
+  "Teclado" para digitar no computador pelo celular.
 
 ## 0.3.1
 - Correção: depois de uma tentativa sem supervisão recusada, o computador podia ficar até 30 s
