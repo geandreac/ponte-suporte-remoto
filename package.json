@@ -12,6 +12,7 @@
     "desktop": "electron .",
     "test": "node --test \"test/**/*.test.js\"",
     "test:e2e": "node e2e/run.mjs",
+    "test:console": "node e2e/console.mjs",
     "test:desktop": "node e2e/desktop.mjs",
     "check": "node scripts/check-syntax.mjs",
     "icons": "node scripts/build-icons.mjs",

@@ -62,7 +62,7 @@ export function resolveStaticPath(urlPath) {
     return null;
   }
   if (decoded.includes('\0')) return null;
-  if (decoded === '/') decoded = '/index.html';
+  if (decoded.endsWith('/')) decoded += 'index.html'; // pastas servem o próprio index.html (ex.: /console/)
   for (const { prefix, dir } of MOUNTS) {
     if (!decoded.startsWith(prefix)) continue;
     const full = normalize(join(dir, decoded.slice(prefix.length)));

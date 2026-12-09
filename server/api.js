@@ -6,11 +6,19 @@
 // - CSRF: toda requisição que muda estado exige Origin do próprio site e corpo JSON.
 // - Limites por IP e por conta; corpo de no máximo 16 KB; respostas sem cache.
 
+import { readFileSync } from 'node:fs';
 import { ACTION_INFO } from '../shared/power.js';
 import { isOriginAllowed } from './signaling.js';
 import { createRateLimiter } from './rate-limiter.js';
 
 const MAX_BODY = 16 * 1024;
+const VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version ?? '';
+  } catch {
+    return '';
+  }
+})();
 
 const STATUS = {
   unauthorized: 401, invalid_login: 401, registration_closed: 403, forbidden_origin: 403, not_found: 404,
@@ -86,7 +94,8 @@ export function createApi({ platform, config, secure, now = Date.now, clientIp }
   const route = (method, pattern, handler, { auth = true } = {}) => routes.push({ method, pattern, handler, auth });
 
   route('GET', /^\/api\/auth\/state$/, ({ session }) => ({
-    registrationOpen: platform.registrationOpen(), authenticated: Boolean(session), user: session?.user ?? null,
+    registrationOpen: platform.registrationOpen(), setupRequired: platform.setupRequired(),
+    authenticated: Boolean(session), user: session?.user ?? null, version: VERSION,
   }), { auth: false });
 
   route('POST', /^\/api\/auth\/register$/, async ({ body, ip }) => {

@@ -557,6 +557,7 @@ export function createPlatform({ db, now = Date.now, audit = { log() {} }, optio
       return () => listeners.delete(listener);
     },
     registrationOpen,
+    setupRequired: () => userCount() === 0,
     register,
     login,
     authenticate,
