@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Não publicado
+## 0.4.0
 - **Painel Ponte** (PWA em `/console/`) para gerenciar computadores pelo celular: contas com
   sessões revogáveis, vínculo por código, detalhes e telemetria, ligar (Wake-on-LAN por outro
   computador da rede), desligar, reiniciar, suspender e bloquear, com confirmação e acompanhamento
@@ -17,6 +17,9 @@
   dias escolhidos e no fuso de quem criou (com horário de verão). Ações destrutivas exigem
   confirmação; cada execução vira um comando comum com as mesmas travas do computador e fica no
   histórico; execução atrasada pelo servidor fora do ar é pulada, nunca feita depois.
+- Painel no iPhone com cara de app: sem zoom ao tocar nos campos, barra de status na cor do app,
+  sem "pulo" da página nem seleção acidental nos controles, animações mais leves (120 Hz), dica de
+  instalação na Tela de Início e pedido para o iOS não apagar a autorização do aparelho.
 
 ## 0.3.1
 - Correção: depois de uma tentativa sem supervisão recusada, o computador podia ficar até 30 s

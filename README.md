@@ -104,7 +104,7 @@ pelo botão **Reiniciar e atualizar**, nunca durante uma sessão). No macOS, no 
 | **Acessar computador sem supervisão** (senha fixa por computador, rede local e internet; app de computador) | ✅ ([como funciona](docs/MIGRACAO-ORACLE.md#4-senha-fixa-por-computador--como-foi-implementada)) |
 | Implantação na Oracle Cloud Free (HTTPS automático + TURN próprio) | ✅ arquivos e guia ([docs/MIGRACAO-ORACLE.md](docs/MIGRACAO-ORACLE.md)); a VM depende da sua conta |
 | Assinatura digital dos instaladores | ⛔ Requer certificados pagos (Apple Developer, Authenticode) |
-| **Painel Ponte** (PWA em `/console/`): contas, computadores vinculados, ligar/desligar/reiniciar/suspender/bloquear, Wake-on-LAN, telemetria | 🟡 em desenvolvimento, não lançado ([ROADMAP.md](ROADMAP.md)) |
+| **Painel Ponte** (PWA em `/console/`): contas, computadores vinculados, ligar/desligar/reiniciar/suspender/bloquear, Wake-on-LAN, telemetria | ✅ 0.4.0 ([ROADMAP.md](ROADMAP.md)) |
 
 ## Desenvolvimento
 

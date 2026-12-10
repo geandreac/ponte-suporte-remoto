@@ -14,7 +14,7 @@ Diagnóstico que originou este plano: [docs/DIAGNOSTICO.md](docs/DIAGNOSTICO.md)
 | Acesso sem supervisão por senha fixa (app de computador) | ✅ |
 | Rede local sem servidor, atualização automática, implantação Oracle/Render | ✅ |
 
-## Plataforma de gerenciamento (branch atual, ainda não lançada)
+## Plataforma de gerenciamento (0.4.0)
 
 ### Servidor
 | Recurso | Situação | Onde |
