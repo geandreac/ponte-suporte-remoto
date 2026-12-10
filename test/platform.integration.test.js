@@ -492,3 +492,10 @@ test('Cadastro "first-user": só o primeiro usuário pode se cadastrar', async (
   assert.equal((await p.register({ email: 'outro@example.com', password: PASSWORD, name: 'Outro' })).error, 'registration_closed');
   db2.close();
 });
+
+test('painel: /console sem barra redireciona para /console/ (link digitado no celular)', async () => {
+  const res = await fetch(`http://${base}/console`, { redirect: 'manual' });
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get('location'), '/console/');
+  assert.equal((await fetch(`http://${base}/console/`)).status, 200);
+});

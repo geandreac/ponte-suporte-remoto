@@ -84,6 +84,8 @@ function createRequestHandler({ tls, getApi }) {
     if (api && pathname.startsWith('/api/')) return api.handle(req, res, baseHeaders);
     if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
     if (pathname === '/healthz') return reply(200, 'ok', { 'Content-Type': 'text/plain' });
+    // Sem a barra final, os caminhos relativos do painel (css/, js/) quebrariam: redireciona.
+    if (pathname === '/console') return reply(301, undefined, { Location: '/console/' });
     const file = resolveStaticPath(pathname);
     const type = file && MIME[extname(file)];
     if (!type) return reply(404, 'Not Found', { 'Content-Type': 'text/plain' });
