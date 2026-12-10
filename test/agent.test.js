@@ -89,6 +89,7 @@ function makeAgent(store, extra = {}) {
     createSocket: () => ({ once() {}, bind(cb) { cb(); }, setBroadcast() {}, close() {}, send(b, p, h, cb) { calls.push({ wol: h }); cb(); } }),
     collectMetrics: async () => ({ cpuPercent: 5, memTotal: 1, memUsed: 1 }),
     onStatus: (s) => statuses.push(s),
+    wait: async () => {}, // no macOS o aviso de 120 s é esperado no próprio app; o teste não espera
     ...extra,
   });
   return { agent, calls, statuses };
@@ -150,6 +151,7 @@ test('Comandos: só o que a pessoa liberou no PC; atraso mínimo local; nunca ex
   // Pedido de 10 s, mas o PC exige pelo menos 120 s de aviso.
   if (process.platform === 'win32') assert.deepEqual(calls[0].args.slice(0, 3), ['/s', '/t', '120']);
   if (process.platform === 'linux') assert.deepEqual(calls[0], { file: '/sbin/shutdown', args: ['-h', '+2'] });
+  if (process.platform === 'darwin') assert.equal(calls[0].file, '/usr/bin/osascript');
   assert.equal(app.platform.getCommand(user.id, created.id).status, 'executed');
 
   // Mesmo comando de novo (repetição): ignorado.

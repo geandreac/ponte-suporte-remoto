@@ -288,13 +288,14 @@ export class ManagementAgent {
   #pairing = null; // { code, resolve }
   status = 'offline'; // offline | connecting | online | unpaired | error
 
-  // deps: { execFile, createSocket, collectMetrics, onStatus, onCommand, onUnpaired, name, os, version, now, WebSocketImpl,
+  // deps: { execFile, createSocket, collectMetrics, onStatus, onCommand, onUnpaired, name, os, version, now, wait, WebSocketImpl,
   //         remoteAccess() -> { deviceId } | null, onRemoteAuth(msg, report) }
   constructor({ store, url, ...deps }) {
     this.#store = store;
     this.#url = url;
     this.#deps = {
-      now: Date.now, onStatus() {}, onCommand() {}, onUnpaired() {}, remoteAccess: () => null, onRemoteAuth() {}, WebSocketImpl: WebSocket, ...deps,
+      now: Date.now, wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+      onStatus() {}, onCommand() {}, onUnpaired() {}, remoteAccess: () => null, onRemoteAuth() {}, WebSocketImpl: WebSocket, ...deps,
     };
   }
 
@@ -490,7 +491,7 @@ export class ManagementAgent {
     this.#send('agent:command-update', { id: cmd.id, phase: 'received' });
     this.#deps.onCommand(cmd);
     try {
-      if (plan.delay) await new Promise((r) => setTimeout(r, plan.delay * 1000));
+      if (plan.delay) await this.#deps.wait(plan.delay * 1000);
       await new Promise((resolve, reject) => {
         this.#deps.execFile(plan.file, plan.args, { windowsHide: true, timeout: 15_000 }, (err) => (err ? reject(err) : resolve()));
       });
