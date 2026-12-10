@@ -46,6 +46,7 @@
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v6c0 4.5 3 7.5 7 8.5 4-1 7-4 7-8.5V6z"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
       <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5 5.5 15 15 5.5l3.5 3.5L9 18.5z"/><path d="M13 7.5l3.5 3.5"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M8.5 9.5H6.5v11h11v-11h-2"/><path d="M12 3.5v11M8.5 7 12 3.5 15.5 7"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
       <symbol id="i-network" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="5" rx="1"/><rect x="3" y="15.5" width="6" height="5" rx="1"/><rect x="15" y="15.5" width="6" height="5" rx="1"/><path d="M12 8.5v3.5M6 15.5V12h12v3.5"/></symbol>
     </defs>
@@ -79,6 +80,11 @@
         <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
         <span>Nova versão do painel disponível.</span>
         <button type="button" class="btn btn-sm btn-primary" id="btn-update">Atualizar</button>
+      </div>
+      <div id="install-banner" class="banner install-banner" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>
+        <span>Para usar como app, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</span>
+        <button type="button" class="icon-btn" id="btn-install-close" aria-label="Dispensar dica de instalação"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
       <div id="view"></div>
     </main>

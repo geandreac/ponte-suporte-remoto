@@ -264,10 +264,29 @@ async function registerServiceWorker() {
   }
 }
 
+/* ================= Instalação (iPhone/iPad) ================= */
+
+// O Safari não mostra aviso automático de instalação: ensina o caminho até a pessoa dispensar.
+const INSTALL_HINT_KEY = 'ponte.installHint';
+function offerInstallHint() {
+  const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (installed || !apple || localStorage.getItem(INSTALL_HINT_KEY) === 'dismissed') return;
+  $('install-banner').hidden = false;
+  $('btn-install-close').onclick = () => {
+    $('install-banner').hidden = true;
+    localStorage.setItem(INSTALL_HINT_KEY, 'dismissed');
+  };
+}
+
 /* ================= Início ================= */
 
 (async function start() {
   registerServiceWorker();
+  offerInstallHint();
+  // Pede ao navegador para não apagar o IndexedDB (a chave deste aparelho para o acesso remoto)
+  // após dias sem uso. Se negar, a conta continua no servidor; só a autorização do aparelho se perde.
+  navigator.storage?.persist?.().catch(() => {});
   try {
     const state = await api.state();
     store.version = state.version ?? '';

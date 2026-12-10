@@ -56,12 +56,17 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+/* Sem o "pulo" elástico da página inteira nem o flash cinza do toque (o :active dá o retorno). */
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 body {
   margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text-1);
-  font: 400 var(--t-body)/1.5 var(--font); -webkit-font-smoothing: antialiased;
+  font: 400 var(--t-body)/1.5 var(--font); -webkit-font-smoothing: antialiased; overscroll-behavior-y: none;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* Controles e navegação não selecionam texto nem abrem o menu de toque longo; textos de leitura continuam selecionáveis. */
+button, .btn, .icon-btn, .action, .chip, .tab, .tabbar, .sidebar, .side-link, .card-link, a.row, .switch-row label, .badge, .sheet-grip {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
 img, svg { display: block; }
 [hidden] { display: none !important; }
 :focus-visible { outline: none; box-shadow: var(--focus); }
@@ -81,6 +86,14 @@ a { color: var(--accent); }
 .main {
   padding: calc(env(safe-area-inset-top) + var(--s-4)) var(--s-4) calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--s-5));
   max-width: 960px; margin: 0 auto;
+}
+/* Faixa fixa sob a barra de status (Dynamic Island): o Safari tinge a barra com a cor dela, e o
+   conteúdo rolado não aparece atrás do relógio. Mínimo de 11 px para o Safari a reconhecer. */
+@media (max-width: 899px) {
+  body::before {
+    content: ""; position: fixed; inset: 0 0 auto; z-index: 30; pointer-events: none;
+    height: max(env(safe-area-inset-top), 11px); background: var(--bg);
+  }
 }
 .screen { animation: screen-in var(--d-screen) var(--ease); }
 @keyframes screen-in { from { opacity: 0; transform: translateY(6px); } }
@@ -140,7 +153,7 @@ a { color: var(--accent); }
 .icon-btn {
   display: inline-grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: var(--r-btn);
   border: 0; background: transparent; color: var(--text-2); cursor: pointer; position: relative;
-  transition: background var(--d-press), color var(--d-press);
+  transition: background var(--d-press), color var(--d-press), transform var(--d-press);
 }
 .icon-btn:hover { background: var(--surface-2); color: var(--text-1); }
 .icon-btn .dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
@@ -150,6 +163,8 @@ a { color: var(--accent); }
 .card + .card { margin-top: var(--s-3); }
 .card-link { display: block; color: inherit; text-decoration: none; transition: background var(--d-press), border-color var(--d-press); }
 .card-link:hover { background: var(--surface-2); border-color: var(--line-strong); }
+.card-link:active, a.row:active { background: var(--surface-2); }
+.icon-btn:active { transform: scale(0.94); }
 
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--s-3); }
 .stat { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--s-3) var(--s-4); }
@@ -169,7 +184,8 @@ a { color: var(--accent); }
 .metric-na { color: var(--text-3); }
 
 .progress { height: 6px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; margin-top: 6px; }
-.progress > span { display: block; height: 100%; width: var(--value, 0%); background: var(--accent); border-radius: inherit; transition: width 400ms var(--ease); }
+/* Desliza em vez de mudar a largura: anima só transform (fluido a 120 Hz). --value vai de 0 a 1. */
+.progress > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transform: translateX(calc((var(--value, 0) - 1) * 100%)); transition: transform 400ms var(--ease); }
 .progress[data-level="high"] > span { background: var(--warning); }
 .progress[data-level="critical"] > span { background: var(--danger); }
 
@@ -231,6 +247,7 @@ a.row:hover { background: var(--surface-2); }
 .input, .select {
   min-height: var(--tap); width: 100%; padding: 0 var(--s-3); border-radius: var(--r-field);
   border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text-1);
+  font-size: max(16px, 1rem); /* abaixo de 16 px o Safari dá zoom ao focar */
   transition: border-color var(--d-press), box-shadow var(--d-press);
 }
 .input::placeholder { color: var(--text-3); }
@@ -262,14 +279,17 @@ a.row:hover { background: var(--surface-2); }
 .banner[data-tone="danger"] { background: var(--danger-soft); border-color: rgb(255 107 107 / 25%); color: #ffb3b3; }
 .banner .btn { margin-left: auto; }
 .conn-banner { position: sticky; top: env(safe-area-inset-top); z-index: 15; }
+.install-banner { align-items: center; padding-right: var(--s-1); }
+.install-banner .icon-btn { margin-left: auto; flex: none; }
+.install-banner strong { color: var(--text-1); }
 
 .empty { text-align: center; padding: var(--s-7) var(--s-4); color: var(--text-2); }
 .empty .icon { margin: 0 auto var(--s-3); width: 36px; height: 36px; color: var(--text-3); }
 .empty h3 { color: var(--text-1); margin: 0 0 var(--s-1); font-size: var(--t-section); }
 .empty p { margin: 0 auto var(--s-4); max-width: 34ch; }
 
-.skeleton { background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: var(--r-card); }
-@keyframes shimmer { to { background-position: -200% 0; } }
+.skeleton { background: var(--surface-2); animation: skeleton-pulse 1.4s ease-in-out infinite; border-radius: var(--r-card); }
+@keyframes skeleton-pulse { 50% { opacity: 0.55; } }
 .skeleton-card { height: 180px; }
 .skeleton-stat { height: 76px; }
 

@@ -61,7 +61,7 @@ export function progress(value, label) {
   const fill = h('span');
   if (value !== null && value !== undefined) {
     bar.setAttribute('aria-valuenow', String(Math.round(value)));
-    fill.style.setProperty('--value', `${Math.min(100, Math.max(0, value))}%`);
+    fill.style.setProperty('--value', String(Math.min(100, Math.max(0, value)) / 100));
     bar.dataset.level = value >= 90 ? 'critical' : value >= 75 ? 'high' : 'ok';
   }
   bar.append(fill);

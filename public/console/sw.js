@@ -4,7 +4,7 @@
 //   enfileirados: offline, nada é executado depois sem a pessoa pedir de novo.
 // - Atualização controlada: a versão nova espera até a pessoa tocar em "Atualizar".
 
-const VERSION = 'ponte-console-v3';
+const VERSION = 'ponte-console-v4';
 const SHELL = [
   './',
   'index.html',
